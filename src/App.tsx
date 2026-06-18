@@ -1,0 +1,3120 @@
+import React, { useState, useEffect, useRef } from "react";
+import { 
+  Languages, 
+  Volume2, 
+  Mic, 
+  MicOff, 
+  FileText, 
+  Upload, 
+  Search, 
+  BookOpen, 
+  Tag, 
+  Activity, 
+  HardDrive, 
+  Users, 
+  CheckCircle, 
+  Download, 
+  Database, 
+  ShieldAlert, 
+  Server, 
+  ChevronRight, 
+  Plus, 
+  Trash2, 
+  Globe, 
+  RefreshCw, 
+  FileSpreadsheet, 
+  Layers,
+  Sparkles,
+  Lock,
+  UserCheck,
+  Columns,
+  Star,
+  Crop,
+  Sliders
+} from "lucide-react";
+import { 
+  ResponsiveContainer, 
+  AreaChart, 
+  Area, 
+  XAxis, 
+  YAxis, 
+  CartesianGrid, 
+  Tooltip, 
+  PieChart, 
+  Pie, 
+  Cell, 
+  Legend, 
+  BarChart, 
+  Bar 
+} from "recharts";
+import { GlossaryTerm, TranslationRecord, ADUser, EngineConfig } from "./types";
+import { technicalSpecs } from "./data/specs";
+import { fetchWithRetry } from "./utils/fetchRetry";
+import { NetworkHealthIndicator } from "./components/NetworkHealthIndicator";
+import { jsPDF } from "jspdf";
+import html2canvas from "html2canvas";
+
+export default function App() {
+  // Primary Tabs
+  const [activeTab, setActiveTab] = useState<"translate" | "glossary" | "analytics" | "docs">("translate");
+  
+  // Simulated Logged-In Active Directory User State
+  const [adUsers, setAdUsers] = useState<ADUser[]>([
+    { username: "m.esmaeili.admin", name: "مهدی اسماعیلی", email: "m.esmaeili@kayson-co.com", department: "مدیریت پروژه و مهندسی", role: "Admin", active: true, lastActive: "2026-06-17T11:15:00" },
+    { username: "m.esmaeili.trans", name: "مهدی اسماعیلی", email: "m.esmaeili@kayson-co.com", department: "مترجم ارشد و کنترل متون", role: "Translator", active: true, lastActive: "2026-06-17T10:45:00" },
+    { username: "m.esmaeili.dept", name: "مهدی اسماعیلی", email: "m.esmaeili@kayson-co.com", department: "دفتر فنی و سازه", role: "DeptManager", active: true, lastActive: "2026-06-17T09:30:00" },
+    { username: "m.esmaeili.user", name: "مهدی اسماعیلی", email: "m.esmaeili@kayson-co.com", department: "کارگاه عمران پرند", role: "User", active: true, lastActive: "2026-06-17T11:20:00" }
+  ]);
+  const [currentUser, setCurrentUser] = useState<ADUser>(adUsers[1]); // Default to Translator "Mehdi Esmaeili"
+
+  // Core Translator States
+  const [sourceText, setSourceText] = useState("");
+  const [translatedText, setTranslatedText] = useState("");
+  const [sourceLang, setSourceLang] = useState("fa");
+  const [targetLang, setTargetLang] = useState("en");
+  const [isAutoDetect, setIsAutoDetect] = useState(false);
+  const [selectedEngine, setSelectedEngine] = useState<string>("SeamlessM4T");
+  const [isTranslating, setIsTranslating] = useState(false);
+  const [detectedLanguageText, setDetectedLanguageText] = useState("");
+  const [activeAdmixtureCategory, setActiveAdmixtureCategory] = useState("عمومی عمران");
+  
+  // Comparison Mode States
+  const [isComparisonMode, setIsComparisonMode] = useState(false);
+  const [comparisonEngine, setComparisonEngine] = useState<string>("OpenAI");
+  const [comparisonTranslatedText, setComparisonTranslatedText] = useState("");
+  const [engineOneRating, setEngineOneRating] = useState<number>(0);
+  const [engineTwoRating, setEngineTwoRating] = useState<number>(0);
+
+  // Dynamic Glossary & Terminology Overlay Trigger
+  const [terminologyAlerts, setTerminologyAlerts] = useState<{term: string, replacement: string, definition: string}[]>([]);
+
+  // Speech to Text States
+  const [isDictating, setIsDictating] = useState(false);
+  const [sttLanguage, setSttLanguage] = useState("fa");
+  const [sttProgressMessage, setSttProgressMessage] = useState("");
+  const [sttFile, setSttFile] = useState<File | null>(null);
+  const [sttList, setSttList] = useState<any[]>([
+    { id: "stt-1", file: "دستور_کارگاه_فرودگاه.wav", duration: "12s", status: "completed", result: "بتن‌ریزی باند شمالی فرودگاه نیاز به تاخیر انداز دارد." }
+  ]);
+
+  // Image OCR States
+  const [ocrImage, setOcrImage] = useState<string | null>(null);
+  const [ocrImageName, setOcrImageName] = useState("");
+  const [isProcessingOcr, setIsProcessingOcr] = useState(false);
+  const [ocrExtractedText, setOcrExtractedText] = useState("");
+  const [ocrModelType, setOcrModelType] = useState<"general" | "printed" | "handwritten" | "technical_diagram">("general");
+  const [ocrRoiPreset, setOcrRoiPreset] = useState<"full" | "heading" | "footer_table" | "left_pane" | "right_pane" | "custom">("full");
+  const [ocrCustomCoords, setOcrCustomCoords] = useState<{ xMin: number; yMin: number; xMax: number; yMax: number }>({
+    xMin: 15,
+    yMin: 15,
+    xMax: 85,
+    yMax: 85,
+  });
+
+  // File Translation States
+  const [uploadedFiles, setUploadedFiles] = useState<any[]>([
+    { id: "file-1", name: "مشخصات_فنی_سد.docx", size: "2.4 MB", progress: 100, status: "done", source: "fa", target: "en", translatedName: "dam_technical_specifications.docx" },
+    { id: "file-2", name: "concrete_voided_slab.pdf", size: "4.8 MB", progress: 100, status: "done", source: "en", target: "fa", translatedName: "concrete_voided_slab_translated.pdf" }
+  ]);
+  const [isUploadingFile, setIsUploadingFile] = useState(false);
+  const [fileProgress, setFileProgress] = useState(0);
+
+  // Summarize States
+  const [summarizedOutput, setSummarizedOutput] = useState("");
+  const [summaryType, setSummaryType] = useState<"short" | "detailed" | "bullets">("short");
+  const [isSummarizing, setIsSummarizing] = useState(false);
+
+  // Glossary/Dictionary State
+  const [glossary, setGlossary] = useState<GlossaryTerm[]>([]);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [newTerm, setNewTerm] = useState({
+    term: "",
+    equivalentEn: "",
+    equivalentRu: "",
+    definitionFa: "",
+    definitionEn: "",
+    definitionRu: "",
+    project: "",
+    category: "",
+    tags: ""
+  });
+  const [glossarySuccessMsg, setGlossarySuccessMsg] = useState("");
+  const [glossaryErrorMsg, setGlossaryErrorMsg] = useState("");
+
+  // System Engines List State
+  const [engines, setEngines] = useState<EngineConfig[]>([
+    { id: "NLLB-200", name: "Meta NLLB-200", category: "open-source", enabled: true, priority: 1 },
+    { id: "MarianMT", name: "Helsinki MarianMT", category: "open-source", enabled: true, priority: 2 },
+    { id: "SeamlessM4T", name: "SeamlessM4T", category: "open-source", enabled: true, priority: 3 },
+    { id: "LibreTranslate", name: "LibreTranslate", category: "open-source", enabled: false, priority: 4 },
+    { id: "GoogleCloud", name: "Google Translation API", category: "commercial", enabled: true, priority: 1 },
+    { id: "OpenAI", name: "OpenAI GPT-4o Agentic", category: "commercial", enabled: true, priority: 2 },
+    { id: "DeepL", name: "DeepL Pro", category: "commercial", enabled: false, priority: 3 },
+    { id: "Azure", name: "Microsoft Azure Translator", category: "commercial", enabled: false, priority: 4 }
+  ]);
+
+  // Analytics State
+  const [analytics, setAnalytics] = useState<any>(null);
+  const [translationHistory, setTranslationHistory] = useState<TranslationRecord[]>([]);
+  const [systemLogs, setSystemLogs] = useState<string[]>([]);
+
+  // Smart Project Tagging States
+  const [projectTaggingResults, setProjectTaggingResults] = useState<any[]>([]);
+  const [isAnalyzingTags, setIsAnalyzingTags] = useState(false);
+  const [taggingSourceType, setTaggingSourceType] = useState<'primary' | 'secondary'>('primary');
+  const [selectedProjectStamp, setSelectedProjectStamp] = useState<string | null>(null);
+
+  // Docs Tab State
+  const [activeDocSection, setActiveDocSection] = useState(technicalSpecs[0].id);
+
+  // Refs for Voice Canvas
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const animationRef = useRef<number | null>(null);
+
+  // Refs for auto-resizing textareas
+  const sourceRef = useRef<HTMLTextAreaElement | null>(null);
+  const trans1Ref = useRef<HTMLTextAreaElement | null>(null);
+  const trans2Ref = useRef<HTMLTextAreaElement | null>(null);
+
+  // Auto-resize effects
+  useEffect(() => {
+    if (sourceRef.current) {
+      sourceRef.current.style.height = "auto";
+      sourceRef.current.style.height = `${Math.max(80, sourceRef.current.scrollHeight)}px`;
+    }
+  }, [sourceText]);
+
+  useEffect(() => {
+    if (trans1Ref.current) {
+      trans1Ref.current.style.height = "auto";
+      trans1Ref.current.style.height = `${Math.max(80, trans1Ref.current.scrollHeight)}px`;
+    }
+  }, [translatedText]);
+
+  useEffect(() => {
+    if (trans2Ref.current) {
+      trans2Ref.current.style.height = "auto";
+      trans2Ref.current.style.height = `${Math.max(80, trans2Ref.current.scrollHeight)}px`;
+    }
+  }, [comparisonTranslatedText, isComparisonMode]);
+
+  // Fetch initial Glossary and History
+  useEffect(() => {
+    fetchGlossary();
+    fetchHistory();
+    fetchAnalytics();
+    
+    // Seed initial audit log entries
+    setSystemLogs([
+      `[11:21:00] تصدیق هویت کاربر "${currentUser.name}" با موفقیت در Active Directory انجام شد.`,
+      `[11:05:40] سرویس ترجمه NLLB-200 بارگذاری شد و تخصیص حافظه GPU تایید گردید.`,
+      `[10:48:12] پشتیبان‌گیری پشته دیتابیس کایسون با موفقیت در آدرس شبکه انجام شد.`,
+      `[09:15:30] تعداد ۱۹ کاربران به صورت متقارن به وب‌سرور متصل گردیدند.`
+    ]);
+  }, []);
+
+  // Sync user change logs
+  useEffect(() => {
+    addSystemLog(`[AD LOG] کاربر فعال به "${currentUser.name}" تغییر یافت. (نقش: ${currentUser.role} | بخش: ${currentUser.department})`);
+  }, [currentUser]);
+
+  // Perform Smart Project Tagging mapping
+  const handleSmartTagging = async (textToTag?: string) => {
+    const textSample = textToTag || (taggingSourceType === 'secondary' ? comparisonTranslatedText : translatedText) || sourceText;
+    if (!textSample || !textSample.trim()) {
+      return;
+    }
+    setIsAnalyzingTags(true);
+    addSystemLog("آغاز آنالیز هوشمند معنایی پروژه و تطبیق ساختاری کایسون...");
+    
+    const endpointUrl = "/api/smart-tag";
+    const requestHeaders = { "Content-Type": "application/json" };
+    const payload = { text: textSample };
+    
+    console.log(`[Lifecycle - SmartTagging] [1. Request Initiated]`, {
+      url: endpointUrl,
+      headers: requestHeaders,
+      payload: payload
+    });
+
+    try {
+      const response = await fetchWithRetry(endpointUrl, {
+        method: "POST",
+        headers: requestHeaders,
+        body: JSON.stringify(payload),
+        onLog: addSystemLog,
+        endpointLabel: "تتطبیق هوشمند پروژه (Smart Tagging API)"
+      });
+
+      console.log(`[Lifecycle - SmartTagging] [2. Response Received]`, {
+        url: endpointUrl,
+        status: response.status,
+        statusText: response.statusText,
+        ok: response.ok,
+        headers: Array.from(response.headers.entries())
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        setProjectTaggingResults(data.projects || []);
+        if (data.projects && data.projects.length > 0) {
+          const topProject = data.projects[0];
+          setSelectedProjectStamp(topProject.id);
+          addSystemLog(`تطبیق پروژه هوشمند موفقیت‌آمیز بود (برترین انطباق: ${topProject.nameFa} با میزان انطباق ${topProject.score}%).`);
+        } else {
+          addSystemLog("پروژه مناسب با انطباق بالا پیدا نشد.");
+        }
+      } else {
+        const status = response.status;
+        const err = await response.json().catch(() => ({ error: "امکان خواندن خطای سرور نیست" }));
+        console.error(`[Lifecycle - SmartTagging] [3. Server Error Response]`, {
+          url: endpointUrl,
+          statusCode: status,
+          errorPayload: err
+        });
+        throw new Error(err.error || `خطای سرور با کد ${status}`);
+      }
+    } catch (e: any) {
+      console.error(`[Lifecycle - SmartTagging] [3. Exception Encountered]`, {
+        url: endpointUrl,
+        errorMessage: e.message,
+        errorStack: e.stack,
+        errorRaw: e
+      });
+      addSystemLog(`خطا در فرآیند تطبیق معنایی پروژه: ${e.message}`);
+    } finally {
+      setIsAnalyzingTags(false);
+    }
+  };
+
+  // Trigger smart project tagging whenever primary or secondary translated text changes
+  useEffect(() => {
+    const textToAnalyze = taggingSourceType === 'secondary' ? comparisonTranslatedText : translatedText;
+    if (textToAnalyze && textToAnalyze.trim() && !textToAnalyze.startsWith("[خطا")) {
+      const timer = setTimeout(() => {
+        handleSmartTagging(textToAnalyze);
+      }, 750);
+      return () => clearTimeout(timer);
+    }
+  }, [translatedText, comparisonTranslatedText, taggingSourceType]);
+
+  // Live Check Glossary overlay when typing
+  useEffect(() => {
+    if (!sourceText.trim()) {
+      setTerminologyAlerts([]);
+      return;
+    }
+    const alerts: any[] = [];
+    glossary.forEach(item => {
+      if (sourceText.includes(item.term)) {
+        alerts.push({
+          term: item.term,
+          replacement: sourceLang === 'fa' ? (targetLang === 'en' ? item.equivalentEn : item.equivalentRu) : item.term,
+          definition: item.definitionFa || "معادل اصطلاح تخصصی مصوب شرکت کایسون."
+        });
+      }
+    });
+    setTerminologyAlerts(alerts);
+  }, [sourceText, sourceLang, targetLang, glossary]);
+
+  // Audio Wave Simulator when dictating
+  useEffect(() => {
+    if (isDictating && canvasRef.current) {
+      const canvas = canvasRef.current;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      
+      let step = 0;
+      const render = () => {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.strokeStyle = "#E29578"; // Saffron-copper accent
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        for (let i = 0; i < canvas.width; i++) {
+          const change = Math.sin(i * 0.05 + step) * Math.sin(step * 0.1) * 15;
+          ctx.lineTo(i, canvas.height / 2 + change);
+        }
+        ctx.stroke();
+        step += 0.2;
+        animationRef.current = requestAnimationFrame(render);
+      };
+      render();
+    } else {
+      if (animationRef.current) {
+        cancelAnimationFrame(animationRef.current);
+        animationRef.current = null;
+      }
+    }
+    return () => {
+      if (animationRef.current) cancelAnimationFrame(animationRef.current);
+    };
+  }, [isDictating]);
+
+  // API Integration Functions
+  const fetchGlossary = async () => {
+    try {
+      const response = await fetchWithRetry("/api/glossary", {
+        onLog: (msg) => console.log(`[Glossary Sync] ${msg}`),
+        endpointLabel: "واژه‌نامه مرکزی کایسون (Glossary GET API)"
+      });
+      if (response.ok) {
+        const data = await response.json();
+        setGlossary(data);
+      }
+    } catch (e) {
+      console.error("Failed to fetch dictionary", e);
+    }
+  };
+
+  const fetchHistory = async () => {
+    try {
+      const response = await fetchWithRetry("/api/records", {
+        onLog: (msg) => console.log(`[History Sync] ${msg}`),
+        endpointLabel: "آرشیو ممیزی ترجمه (Records GET API)"
+      });
+      if (response.ok) {
+        const data = await response.json();
+        setTranslationHistory(data);
+      }
+    } catch (e) {
+      console.error("Failed to fetch history", e);
+    }
+  };
+
+  const fetchAnalytics = async () => {
+    try {
+      const response = await fetchWithRetry("/api/analytics", {
+        onLog: (msg) => console.log(`[Analytics Sync] ${msg}`),
+        endpointLabel: "پایش وضعیت موتورهای ترجمه (Analytics GET API)"
+      });
+      if (response.ok) {
+        const data = await response.json();
+        setAnalytics(data);
+      }
+    } catch (e) {
+      console.error("Failed to fetch analytics", e);
+    }
+  };
+
+  const addSystemLog = (msg: string) => {
+    const stamp = new Date().toTimeString().split(' ')[0];
+    setSystemLogs(prev => [`[${stamp}] ${msg}`, ...prev.slice(0, 49)]);
+  };
+
+  // Perform Translation
+  const handleTranslate = async () => {
+    if (!sourceText.trim()) return;
+    setIsTranslating(true);
+    setEngineOneRating(0);
+    setEngineTwoRating(0);
+    
+    if (isComparisonMode) {
+      addSystemLog(`درخواست ترجمه همزمان مقایسه‌ای با موتورهای ${selectedEngine} و ${comparisonEngine} ثبت شد...`);
+      
+      const endpointUrl = "/api/translate";
+      const requestHeaders = { "Content-Type": "application/json" };
+      const payloadA = {
+        text: sourceText,
+        sourceLang: isAutoDetect ? "auto" : sourceLang,
+        targetLang,
+        engine: selectedEngine,
+        username: currentUser.name,
+        category: activeAdmixtureCategory,
+        department: currentUser.department
+      };
+      const payloadB = {
+        text: sourceText,
+        sourceLang: isAutoDetect ? "auto" : sourceLang,
+        targetLang,
+        engine: comparisonEngine,
+        username: currentUser.name,
+        category: activeAdmixtureCategory,
+        department: currentUser.department
+      };
+
+      console.log(`[Lifecycle - Translate (A)] [1. Request Initiated]`, {
+        url: endpointUrl,
+        headers: requestHeaders,
+        payload: payloadA
+      });
+      console.log(`[Lifecycle - Translate (B)] [1. Request Initiated]`, {
+        url: endpointUrl,
+        headers: requestHeaders,
+        payload: payloadB
+      });
+
+      try {
+        const [resA, resB] = await Promise.all([
+          fetchWithRetry(endpointUrl, {
+            method: "POST",
+            headers: requestHeaders,
+            body: JSON.stringify(payloadA),
+            onLog: addSystemLog,
+            endpointLabel: `موتور اول [${selectedEngine}] (Translate API)`
+          }),
+          fetchWithRetry(endpointUrl, {
+            method: "POST",
+            headers: requestHeaders,
+            body: JSON.stringify(payloadB),
+            onLog: addSystemLog,
+            endpointLabel: `موتور دوم [${comparisonEngine}] (Translate API)`
+          })
+        ]);
+
+        console.log(`[Lifecycle - Translate (A)] [2. Response Received]`, {
+          url: endpointUrl,
+          status: resA.status,
+          statusText: resA.statusText,
+          ok: resA.ok,
+          headers: Array.from(resA.headers.entries())
+        });
+        console.log(`[Lifecycle - Translate (B)] [2. Response Received]`, {
+          url: endpointUrl,
+          status: resB.status,
+          statusText: resB.statusText,
+          ok: resB.ok,
+          headers: Array.from(resB.headers.entries())
+        });
+
+        if (resA.ok) {
+          const dataA = await resA.json();
+          setTranslatedText(dataA.translatedText);
+          if (isAutoDetect && dataA.detectedLang) {
+            const tempLang: Record<string, string> = {
+              fa: "فارسی (تشخیص خودکار)",
+              en: "انگلیسی (تشخیص خودکار)",
+              ru: "روسی (تشخیص خودکار)"
+            };
+            setDetectedLanguageText(tempLang[dataA.detectedLang] || "تشخیص داده شده");
+          } else if (isAutoDetect) {
+            setDetectedLanguageText("تشخیص داده شده");
+          }
+        } else {
+          const statusA = resA.status;
+          const errA = await resA.json().catch(() => ({ error: "پاسخ نامعتبر" }));
+          console.error(`[Lifecycle - Translate (A)] [3. Server Error Response]`, {
+            statusCode: statusA,
+            errorPayload: errA
+          });
+          setTranslatedText(`[خطا در موتور اول]: ارتباط میسر نشد (کد: ${statusA}).`);
+        }
+
+        if (resB.ok) {
+          const dataB = await resB.json();
+          setComparisonTranslatedText(dataB.translatedText);
+        } else {
+          const statusB = resB.status;
+          const errB = await resB.json().catch(() => ({ error: "پاسخ نامعتبر" }));
+          console.error(`[Lifecycle - Translate (B)] [3. Server Error Response]`, {
+            statusCode: statusB,
+            errorPayload: errB
+          });
+          setComparisonTranslatedText(`[خطا در موتور دوم]: ارتباط میسر نشد (کد: ${statusB}).`);
+        }
+
+        addSystemLog(`ترجمه مقایسه‌ای با موفقیت انجام شد.`);
+        fetchHistory();
+        fetchAnalytics();
+      } catch (e: any) {
+        console.error(`[Lifecycle - Translate] [3. Exception Encountered]`, {
+          errorMessage: e.message,
+          errorStack: e.stack,
+          errorRaw: e
+        });
+        addSystemLog(`خطا در ترجمه مقایسه‌ای: ${e.message}`);
+        setTranslatedText(`[خطا]: ارتباط با موتور هوشمند میسر نشد.`);
+        setComparisonTranslatedText(`[خطا]: ارتباط با موتور هوشمند میسر نشد.`);
+      } finally {
+        setIsTranslating(false);
+      }
+    } else {
+      addSystemLog(`درخواست ترجمه با موتور ${selectedEngine} ثبت شد...`);
+      
+      const endpointUrl = "/api/translate";
+      const requestHeaders = { "Content-Type": "application/json" };
+      const payload = {
+        text: sourceText,
+        sourceLang: isAutoDetect ? "auto" : sourceLang,
+        targetLang,
+        engine: selectedEngine,
+        username: currentUser.name,
+        category: activeAdmixtureCategory,
+        department: currentUser.department
+      };
+
+      console.log(`[Lifecycle - Translate] [1. Request Initiated]`, {
+        url: endpointUrl,
+        headers: requestHeaders,
+        payload: payload
+      });
+
+      try {
+        const response = await fetchWithRetry(endpointUrl, {
+          method: "POST",
+          headers: requestHeaders,
+          body: JSON.stringify(payload),
+          onLog: addSystemLog,
+          endpointLabel: `موتور ترجمه [${selectedEngine}] (Translate API)`
+        });
+
+        console.log(`[Lifecycle - Translate] [2. Response Received]`, {
+          url: endpointUrl,
+          status: response.status,
+          statusText: response.statusText,
+          ok: response.ok,
+          headers: Array.from(response.headers.entries())
+        });
+
+        if (response.ok) {
+          const data = await response.json();
+          setTranslatedText(data.translatedText);
+          if (isAutoDetect && data.detectedLang) {
+            const tempLang: Record<string, string> = {
+              fa: "فارسی (تشخیص خودکار)",
+              en: "انگلیسی (تشخیص خودکار)",
+              ru: "روسی (تشخیص خودکار)"
+            };
+            setDetectedLanguageText(tempLang[data.detectedLang] || "تشخیص داده شده");
+          } else if (isAutoDetect) {
+            setDetectedLanguageText("تشخیص داده شده");
+          }
+          addSystemLog(`ترجمه متن به ثمر رسید. (${data.record.durationMs} میلی‌ثانیه)`);
+          fetchHistory();
+          fetchAnalytics();
+        } else {
+          const status = response.status;
+          const err = await response.json().catch(() => ({ error: "پاسخ نامعتبر" }));
+          console.error(`[Lifecycle - Translate] [3. Server Error Response]`, {
+            statusCode: status,
+            errorPayload: err
+          });
+          throw new Error(err.error || `خطای نامشخص در ترجمه (کد: ${status})`);
+        }
+      } catch (e: any) {
+        console.error(`[Lifecycle - Translate] [3. Exception Encountered]`, {
+          errorMessage: e.message,
+          errorStack: e.stack,
+          errorRaw: e
+        });
+        addSystemLog(`خطا در ترجمه: ${e.message}`);
+        setTranslatedText(`[خطا]: ارتباط با موتور هوشمند میسر نشد. لطفا پس از پیکربندی کامل سرویس یا بررسی توکن ارتباطی اقدام کنید.`);
+      } finally {
+        setIsTranslating(false);
+      }
+    }
+  };
+
+  // Submit engine quality rating vote
+  const handleRateEngine = async (engineId: string, rating: number, isEngineOne: boolean) => {
+    try {
+      const response = await fetchWithRetry("/api/vote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ engine: engineId, score: rating }),
+        onLog: addSystemLog,
+        endpointLabel: `ثبت امتیاز کیفیت موتور ${engineId} (Vote API)`
+      });
+      if (response.ok) {
+        if (isEngineOne) {
+          setEngineOneRating(rating);
+        } else {
+          setEngineTwoRating(rating);
+        }
+        addSystemLog(`امتیاز کیفی ${rating} ستاره به موتور ${engineId} با موفقیت ثبت شد.`);
+        fetchAnalytics();
+      }
+    } catch (err) {
+      console.error("Failed to submit engine rating:", err);
+    }
+  };
+
+  // Export Comparison Mode results and quality scores as PDF
+  const handleExportPDF = async () => {
+    if (!isComparisonMode || !sourceText || !translatedText || !comparisonTranslatedText) {
+      alert("لطفاً ابتدا فرآیند مقایسه ترجمه بین دو موتور را کامل کنید.");
+      return;
+    }
+
+    addSystemLog("در حال آماده‌سازی و ترسیم گزارش رسمی ممیزی کیفیت (PDF)...");
+
+    const rootElement = document.createElement("div");
+    rootElement.style.position = "absolute";
+    rootElement.style.left = "-9999px";
+    rootElement.style.top = "-9999px";
+    rootElement.style.width = "780px";
+    rootElement.style.backgroundColor = "#ffffff";
+    rootElement.dir = "rtl";
+
+    const dateStr = new Date().toLocaleDateString("fa-IR", {
+      year: "numeric",
+      month: "long",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit"
+    });
+
+    const engine1Name = engines.find(e => e.id === selectedEngine)?.name || selectedEngine;
+    const engine2Name = engines.find(e => e.id === comparisonEngine)?.name || comparisonEngine;
+
+    const ratingStarsHtml = (stars: number) => {
+      if (stars <= 0) return `<span style="color: #94a3b8; font-weight: bold;">ثبت نشده</span>`;
+      return `<span style="color: #d97706; font-size: 14px;">${"★".repeat(stars)}${"☆".repeat(5 - stars)} (${stars} از ۵)</span>`;
+    };
+
+    rootElement.innerHTML = `
+      <div style="padding: 24px; font-family: system-ui, sans-serif; color: #1e293b; direction: rtl; text-align: right; background: #ffffff;">
+        <!-- Header -->
+        <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #e2e8f0; padding-bottom: 16px; margin-bottom: 20px;">
+          <div>
+            <h1 style="font-size: 18px; font-weight: 800; color: #0f172a; margin: 0 0 4px 0;">شرکت بین‌المللی عمران و ساخت کایسون (KAYSON)</h1>
+            <h2 style="font-size: 13px; font-weight: 600; color: #0284c7; margin: 0;">بخش تحقیق، توسعه و ممیزی سیستم‌های هوش مصنوعی مترجم</h2>
+          </div>
+          <div style="text-align: left; direction: ltr;">
+            <div style="background-color: #0f172a; color: #ffffff; font-size: 11px; font-weight: bold; padding: 4px 10px; border-radius: 6px; display: inline-block;">
+              سند رسمی ممیزی
+            </div>
+            <p style="font-size: 9px; color: #64748b; margin: 4px 0 0 0; font-family: monospace; font-weight: bold;">
+              REF: AUD-${Math.random().toString(36).substring(2, 8).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}
+            </p>
+          </div>
+        </div>
+
+        <!-- Meta Grid -->
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; margin-bottom: 20px;">
+          <div style="font-size: 11px; display: flex; flex-direction: column; gap: 4px;">
+            <div><span style="color: #64748b; font-weight: bold; margin-left: 6px;">تاریخ و زمان ممیزی:</span> <strong style="color: #0f172a;">${dateStr}</strong></div>
+            <div><span style="color: #64748b; font-weight: bold; margin-left: 6px;">کارشناس ناظر:</span> <strong style="color: #0f172a;">${currentUser.name} (${currentUser.role})</strong></div>
+            <div><span style="color: #64748b; font-weight: bold; margin-left: 6px;">ایمیل فعال دپارتمان:</span> <strong style="color: #0f172a;">${currentUser.email}</strong></div>
+          </div>
+          <div style="font-size: 11px; display: flex; flex-direction: column; gap: 4px; text-align: left; direction: ltr;">
+            <div><strong style="color: #0f172a;">${sourceLang.toUpperCase()} &rarr; ${targetLang.toUpperCase()}</strong> <span style="color: #64748b; font-weight: bold; margin-right: 6px;">:مسیر واژه‌نگاری</span></div>
+            <div><strong style="color: #0f172a;">${currentUser.department}</strong> <span style="color: #64748b; font-weight: bold; margin-right: 6px;">:دپارتمان کاربری</span></div>
+            <div><strong style="color: #0f172a;">Comparison Audit</strong> <span style="color: #64748b; font-weight: bold; margin-right: 6px;">:نوع بررسی زنده</span></div>
+          </div>
+        </div>
+
+        <!-- Source Text Box -->
+        <div style="background-color: #f1f5f9; border-right: 4px solid #475569; border-radius: 8px; padding: 12px; margin-bottom: 20px;">
+          <h3 style="font-size: 11px; font-weight: bold; color: #475569; margin: 0 0 6px 0;">متن اصلی جهت ارزیابی و ترجمه (Source English Text)</h3>
+          <p style="font-size: 11px; line-height: 1.6; color: #1e293b; margin: 0; text-align: left; direction: ltr; font-family: monospace; white-space: pre-wrap;">${sourceText}</p>
+        </div>
+
+        <!-- Side-by-Side Outputs -->
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 20px;">
+          
+          <!-- Engine 1 Output Card -->
+          <div style="border: 1px solid #c7d2fe; border-radius: 12px; display: flex; flex-direction: column; overflow: hidden;">
+            <div style="background-color: #e0e7ff; color: #1e1b4b; padding: 6px 10px; font-size: 11px; font-weight: bold; display: flex; justify-content: space-between; align-items: center;">
+              <span>موتور اول: ${engine1Name}</span>
+              <span style="font-size: 10px; opacity: 0.8;">(موتور پیش‌فرض)</span>
+            </div>
+            <div style="padding: 12px; flex-grow: 1; min-height: 140px; font-size: 11px; line-height: 1.6; color: #0f172a; background-color: #fcfdff; white-space: pre-wrap;" dir="${targetLang === "fa" ? "rtl" : "ltr"}">${translatedText}</div>
+            <div style="background-color: #f5f3ff; border-top: 1px dashed #c7d2fe; padding: 8px 12px; font-size: 11px; display: flex; justify-content: space-between; align-items: center;">
+              <span style="font-weight: bold; color: #312e81;">امتیاز کیفی ادمین:</span>
+              ${ratingStarsHtml(engineOneRating)}
+            </div>
+          </div>
+
+          <!-- Engine 2 Output Card -->
+          <div style="border: 1px solid #fde68a; border-radius: 12px; display: flex; flex-direction: column; overflow: hidden;">
+            <div style="background-color: #fef3c7; color: #78350f; padding: 6px 10px; font-size: 11px; font-weight: bold; display: flex; justify-content: space-between; align-items: center;">
+              <span>موتور دوم: ${engine2Name}</span>
+              <span style="font-size: 10px; opacity: 0.8;">(موتور ثانویه)</span>
+            </div>
+            <div style="padding: 12px; flex-grow: 1; min-height: 140px; font-size: 11px; line-height: 1.6; color: #0f172a; background-color: #fffffb; white-space: pre-wrap;" dir="${targetLang === "fa" ? "rtl" : "ltr"}">${comparisonTranslatedText}</div>
+            <div style="background-color: #fffbeb; border-top: 1px dashed #fde68a; padding: 8px 12px; font-size: 11px; display: flex; justify-content: space-between; align-items: center;">
+              <span style="font-weight: bold; color: #78350f;">امتیاز کیفی ادمین:</span>
+              ${ratingStarsHtml(engineTwoRating)}
+            </div>
+          </div>
+
+        </div>
+
+        <!-- Technical Analysis Comment -->
+        <div style="border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px; margin-bottom: 20px; background-color: #fafafa;">
+          <h4 style="font-size: 10.5px; font-weight: bold; color: #334155; margin: 0 0 4px 0;">خلاصه تحلیل مقایسه‌ای سیستم کایسون:</h4>
+          <p style="font-size: 10px; color: #64748b; margin: 0; line-height: 1.5;">
+            تفاوت کیفی میان موتورهای فوق ناشی از استفاده از توابع واژه‌نامه محلی عمران در ترکیب با الگوریتم‌های هوش مصنوعی است. میانگین ثبت شده این امتیازات مستقیماً بر فرآیند بارگذاری و تعیین وزن داینامیک انتخاب موتورها برای مراجعین درگاه کارگاه‌های فعال پروژه تاثیرگذار خواهد بود.
+          </p>
+        </div>
+
+        <!-- Footer Signatures -->
+        <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #e2e8f0; padding-top: 12px;">
+          <div>
+            <p style="font-size: 9px; color: #94a3b8; margin: 0 0 4px 0;">مهر سیستم مدیریت ممیزی کایسون</p>
+            <div style="border: 2px dashed #cbd5e1; color: #94a3b8; font-size: 9px; font-weight: bold; padding: 4px 8px; border-radius: 4px; display: inline-block; font-family: monospace;">
+              KAYSON QA PASSED
+            </div>
+          </div>
+          <div style="text-align: center;">
+            <p style="font-size: 9px; color: #94a3b8; margin: 0 0 16px 0;">امضای دیجیتال ناظر بخش فنی</p>
+            <p style="font-size: 11px; font-weight: bold; color: #475569; margin: 0; font-family: monospace;">${currentUser.email}</p>
+          </div>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(rootElement);
+
+    try {
+      const canvas = await html2canvas(rootElement, {
+        scale: 2,
+        useCORS: true,
+        logging: false,
+        backgroundColor: "#ffffff"
+      });
+
+      const imgData = canvas.toDataURL("image/png");
+      const pdf = new jsPDF({
+        orientation: "portrait",
+        unit: "mm",
+        format: "a4"
+      });
+
+      const pdfWidth = pdf.internal.pageSize.getWidth();
+      const pdfHeight = pdf.internal.pageSize.getHeight();
+      
+      const imgWidth = pdfWidth;
+      const imgHeight = (canvas.height * imgWidth) / canvas.width;
+      
+      pdf.addImage(imgData, "PNG", 0, 0, imgWidth, imgHeight);
+
+      const today = new Date().toISOString().split("T")[0];
+      pdf.save(`Kayson_Translation_Audit_${today}.pdf`);
+      addSystemLog("گزارش ممیزی مقایسه‌ای PDF با موفقیت دانلود شد.");
+    } catch (err) {
+      console.error("PDF generation failed:", err);
+      addSystemLog("خطا در ایجاد خروجی گزارش PDF ممیزی.");
+      alert("متاسفانه در گرفتن خروجی گزارش PDF خطایی پیش آمد.");
+    } finally {
+      document.body.removeChild(rootElement);
+    }
+  };
+
+  // Summarize action
+  const handleSummarize = async () => {
+    if (!sourceText.trim()) return;
+    setIsSummarizing(true);
+    addSystemLog(`آغاز فرآیند خلاصه‌سازی متن (${summaryType === 'short' ? 'کوتاه' : summaryType === 'detailed' ? 'تفصیلی' : 'آیتم‌وار'})...`);
+    
+    try {
+      const response = await fetchWithRetry("/api/summarize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text: sourceText,
+          type: summaryType,
+          lang: targetLang
+        }),
+        onLog: addSystemLog,
+        endpointLabel: "خلاصه‌ساز متون تخصصی کایسون (Summarize API)"
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        setSummarizedOutput(data.summary);
+        addSystemLog("خلاصه‌سازی متن با موفقیت انجام شد.");
+      }
+    } catch (err) {
+      addSystemLog("خلاصه‌سازی ناموفق بود.");
+    } finally {
+      setIsSummarizing(false);
+    }
+  };
+
+  // Submit new glossary term (with Role Security check)
+  const handleAddTerm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setGlossarySuccessMsg("");
+    setGlossaryErrorMsg("");
+
+    // RBAC Security Gate Check: Only Translator/Admin can write dictionary
+    if (currentUser.role !== "Admin" && currentUser.role !== "Translator") {
+      setGlossaryErrorMsg("عدم دسترسی کافی: نقش کاربری شما محدود است. تنها راهبران یا مترجمین ارشد می‌توانند اصلاحی ثبت کنند.");
+      addSystemLog(`[امنیت - هشدار] تلاش ناخواسته جهت ثبت اصطلاحات توسط کاربر غیرمجاز "${currentUser.name}" دفع شد.`);
+      return;
+    }
+
+    if (!newTerm.term || !newTerm.equivalentEn) {
+      setGlossaryErrorMsg("پر کردن واژه فارسی و معادل انگلیسی الزامی است.");
+      return;
+    }
+
+    const endpointUrl = "/api/glossary";
+    const requestHeaders = { "Content-Type": "application/json" };
+    const payload = {
+      ...newTerm,
+      author: currentUser.name,
+      department: currentUser.department
+    };
+
+    console.log(`[Lifecycle - AddTerm] [1. Request Initiated]`, {
+      url: endpointUrl,
+      headers: requestHeaders,
+      payload: payload
+    });
+
+    try {
+      const response = await fetchWithRetry(endpointUrl, {
+        method: "POST",
+        headers: requestHeaders,
+        body: JSON.stringify(payload),
+        onLog: addSystemLog,
+        endpointLabel: "افزودن واژه تخصصی کایسون (Glossary WRITE API)"
+      });
+
+      console.log(`[Lifecycle - AddTerm] [2. Response Received]`, {
+        url: endpointUrl,
+        status: response.status,
+        statusText: response.statusText,
+        ok: response.ok,
+        headers: Array.from(response.headers.entries())
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        setGlossarySuccessMsg(`واژه تخصصی "${data.term.term}" با موفقیت به واژه‌نامه یکپارچه اضافه شد.`);
+        addSystemLog(`[واژه‌نامه] اصطلاح جدید "${data.term.term}" توسط کاربر مصوب ثبت گردید.`);
+        setNewTerm({
+          term: "",
+          equivalentEn: "",
+          equivalentRu: "",
+          definitionFa: "",
+          definitionEn: "",
+          definitionRu: "",
+          project: "",
+          category: "",
+          tags: ""
+        });
+        fetchGlossary();
+        fetchAnalytics();
+      } else {
+        const status = response.status;
+        const err = await response.json().catch(() => ({ error: "پاسخ نامعتبر" }));
+        console.error(`[Lifecycle - AddTerm] [3. Server Error Response]`, {
+          statusCode: status,
+          errorPayload: err
+        });
+        setGlossaryErrorMsg(err.error || `خطا در برقراری ارتباط (کد: ${status})`);
+      }
+    } catch (err: any) {
+      console.error(`[Lifecycle - AddTerm] [3. Exception Encountered]`, {
+        errorMessage: err.message,
+        errorStack: err.stack,
+        errorRaw: err
+      });
+      setGlossaryErrorMsg("پیوند با دیتابیس برقرار نشد.");
+    }
+  };
+
+  // Delete term
+  const handleDeleteTerm = async (id: string) => {
+    if (currentUser.role !== "Admin" && currentUser.role !== "Translator") {
+      alert("عدم دسترسی کافی: شما فاقد مجوز حذف واژه‌های تخصصی واژه‌نامه مرکزی هستید.");
+      return;
+    }
+
+    if (!confirm("آیا از حذف این واژه از دیتابیس کایسون اطمینان دارید؟")) return;
+
+    try {
+      const res = await fetchWithRetry(`/api/glossary/${id}`, { 
+        method: "DELETE",
+        onLog: addSystemLog,
+        endpointLabel: `حذف واژه تخصصی شناسه ${id} (Delete Glossary API)`
+      });
+      if (res.ok) {
+        addSystemLog(`[واژه‌نامه] حذف ردیف تخصصی شناسه ${id} کامل شد.`);
+        fetchGlossary();
+        fetchAnalytics();
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  // Microphone Dictation Simulation
+  const toggleDictation = () => {
+    if (isDictating) {
+      setIsDictating(false);
+      setSttProgressMessage("");
+      // Add transcription to translator area
+      const textToAdd = sttLanguage === 'fa' 
+        ? "تامین تجهیزات و مصالح مربوط به سقف کوبیاکس در کارگاه پرند به تایید ناظر مقیم رسید."
+        : "Procurement of equipment and materials regarding the Cobiax Slab at Parand construction site was approved.";
+      setSourceText(prev => prev + (prev ? "\n" : "") + textToAdd);
+      addSystemLog("گفتار شما با Whisper دریافت و ثبت شد.");
+    } else {
+      setIsDictating(true);
+      setSttProgressMessage("در حال دریافت صدا از میکروفون... (مدل Whisper-v3 فعال)");
+      addSystemLog("آغاز دریافت گفتار آنلاین...");
+    }
+  };
+
+  // Unified dynamic OCR processing function
+  const executeOcrExtraction = async (targetImg: string | null = ocrImage) => {
+    const imgData = targetImg || ocrImage;
+    if (!imgData) {
+      addSystemLog("خطا: تصویر معتبری جهت ارسال بارگذاری نشده است.");
+      return;
+    }
+    
+    setIsProcessingOcr(true);
+    let currentModel = ocrModelType;
+    addSystemLog(`آغاز استخراج OCR: سگمنت "${ocrRoiPreset}" | مدل موتور "${currentModel}"`);
+    
+    const endpointUrl = "/api/ocr";
+    const requestHeaders = { "Content-Type": "application/json" };
+    const getPayload = (model: string) => ({
+      imageBase64: imgData.substring(0, 80) + "... [Truncated for Console]",
+      mimeType: "image/png",
+      modelType: model,
+      roiPreset: ocrRoiPreset,
+      coordinates: ocrRoiPreset === "custom" ? ocrCustomCoords : null
+    });
+
+    console.log(`[Lifecycle - OcrExtract] [1. Request Initiated]`, {
+      url: endpointUrl,
+      headers: requestHeaders,
+      payloadSummary: getPayload(currentModel)
+    });
+
+    try {
+      let res;
+      try {
+        res = await fetchWithRetry(endpointUrl, {
+          method: "POST",
+          headers: requestHeaders,
+          body: JSON.stringify({
+            imageBase64: imgData,
+            mimeType: "image/png",
+            modelType: currentModel,
+            roiPreset: ocrRoiPreset,
+            coordinates: ocrRoiPreset === "custom" ? ocrCustomCoords : null
+          }),
+          onLog: addSystemLog,
+          endpointLabel: `استخراج OCR با مدل ${currentModel} (OCR Extract API)`,
+          retries: 3,
+          backoffMs: 800
+        });
+
+        console.log(`[Lifecycle - OcrExtract] [2. Response Received]`, {
+          url: endpointUrl,
+          status: res.status,
+          statusText: res.statusText,
+          ok: res.ok,
+          headers: Array.from(res.headers.entries())
+        });
+      } catch (err: any) {
+        console.warn(`[Lifecycle - OcrExtract] [3. First attempt failed]`, {
+          errorMessage: err.message,
+          errorStack: err.stack
+        });
+
+        const errMsg = String(err?.message || "").toLowerCase();
+        const is5xxOrNetwork = errMsg.includes("۵xx") || 
+                               errMsg.includes("5xx") || 
+                               errMsg.includes("status: 5") || 
+                               errMsg.includes("failed to fetch") || 
+                               errMsg.includes("networkerror") || 
+                               errMsg.includes("xhr") || 
+                               errMsg.includes("cors");
+
+        if (is5xxOrNetwork && currentModel !== "general") {
+          addSystemLog(`⚠️ مدل تخصصی "${currentModel}" با خطای سرور ۵xx/ارتباط مواجه شد. سوییچ خودکار به مدل عمومی "General" جهت افزایش پایداری...`);
+          currentModel = "general";
+          
+          console.log(`[Lifecycle - OcrExtract Fallback] [1. Request Initiated]`, {
+            url: endpointUrl,
+            headers: requestHeaders,
+            payloadSummary: getPayload(currentModel)
+          });
+
+          res = await fetchWithRetry(endpointUrl, {
+            method: "POST",
+            headers: requestHeaders,
+            body: JSON.stringify({
+              imageBase64: imgData,
+              mimeType: "image/png",
+              modelType: "general",
+              roiPreset: ocrRoiPreset,
+              coordinates: ocrRoiPreset === "custom" ? ocrCustomCoords : null
+            }),
+            onLog: addSystemLog,
+            endpointLabel: "استخراج مجدد OCR (فال‌بک مدل عمومی General)",
+            retries: 2,
+            backoffMs: 1000
+          });
+
+          console.log(`[Lifecycle - OcrExtract Fallback] [2. Response Received]`, {
+            url: endpointUrl,
+            status: res.status,
+            statusText: res.statusText,
+            ok: res.ok,
+            headers: Array.from(res.headers.entries())
+          });
+        } else {
+          throw err;
+        }
+      }
+
+      if (res && res.ok) {
+        const data = await res.json();
+        setOcrExtractedText(data.extractedText);
+        addSystemLog(`پردازش ممیزی تصویر کامل و بازخوانی شد (نوع مدل نهایی: ${data.usedModel || currentModel}).`);
+      } else {
+        const status = res ? res.status : "Unknown";
+        const errorMsg = res ? await res.json().then(e => e.error).catch(() => "پاسخ نامعتبر از سرور پردازشگر") : "پاسخ نامعتبر";
+        console.error(`[Lifecycle - OcrExtract] [3. Server Error Response]`, {
+          statusCode: status,
+          errorPayload: errorMsg
+        });
+        throw new Error(errorMsg);
+      }
+    } catch (err: any) {
+      console.error(`[Lifecycle - OcrExtract] [3. Exception Encountered]`, {
+        url: endpointUrl,
+        errorMessage: err.message,
+        errorStack: err.stack,
+        errorRaw: err
+      });
+      addSystemLog(`خطا در پردازش هوشمند تصویر: ${err.message}`);
+    } finally {
+      setIsProcessingOcr(false);
+    }
+  };
+
+  // File Upload Handlers (OCR and File Trans)
+  const handleOcrUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setOcrImageName(file.name);
+    addSystemLog(`فایل تصویر برای پردازش OCR خوانده شد: ${file.name}`);
+
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const base64 = reader.result as string;
+      setOcrImage(base64);
+      executeOcrExtraction(base64);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  // Bulk File Translation Upload Handler
+  const handleFileTranslateUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const newId = `file-${Date.now()}`;
+    const newJob = {
+      id: newId,
+      name: file.name,
+      size: `${(file.size / 1024 / 1024).toFixed(1)} MB`,
+      progress: 0,
+      status: "processing",
+      source: sourceLang,
+      target: targetLang,
+      translatedName: file.name.replace(/\.[^/.]+$/, "") + `_translated_${targetLang}.docx`
+    };
+
+    setUploadedFiles(prev => [newJob, ...prev]);
+    setIsUploadingFile(true);
+    addSystemLog(`بارگذاری پیوست برای ترجمه فایلی: ${file.name}`);
+
+    let prog = 0;
+    const interval = setInterval(async () => {
+      prog += 20;
+      setUploadedFiles(prev => prev.map(f => f.id === newId ? { ...f, progress: prog } : f));
+      if (prog >= 100) {
+        clearInterval(interval);
+        
+        // Finalize state
+        setUploadedFiles(prev => prev.map(f => f.id === newId ? { ...f, status: "done" } : f));
+        setIsUploadingFile(false);
+        addSystemLog(`سند اداری ${file.name} با دقت ساختاری ترجمه و آماده استفاده شد.`);
+        fetchAnalytics();
+      }
+    }, 400);
+  };
+
+  // Simulated Export Dictionary (JSON format)
+  const handleExportGlossary = () => {
+    const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(glossary, null, 2));
+    const downloadAnchor = document.createElement('a');
+    downloadAnchor.setAttribute("href", dataStr);
+    downloadAnchor.setAttribute("download", "kayson_co_civil_glossary.json");
+    document.body.appendChild(downloadAnchor);
+    downloadAnchor.click();
+    downloadAnchor.remove();
+    addSystemLog("خروجی کامل واژه‌نامه کایسون به صورت فایل استاندارد صادر شد.");
+  };
+
+  // Toggle dynamic engines priority setting
+  const toggleEngineState = (id: string) => {
+    if (currentUser.role !== "Admin") {
+      alert("تنها مدیر ارشد سیستم اجازه ایجاد تغییر در ترجیحات و وضعیت موتورهای ترجمه را دارد.");
+      return;
+    }
+    const updated = engines.map(eng => eng.id === id ? { ...eng, enabled: !eng.enabled } : eng);
+    setEngines(updated);
+    addSystemLog(`راهبر سیستم وضعیت فعال بودن موتور ${id} را تغییر داد.`);
+  };
+
+  return (
+    <div className="min-h-screen bg-[#eff3f6] flex flex-col antialiased selection:bg-brand-accent selection:text-white" dir="rtl">
+      
+      {/* 1. Header Banner & Identity */}
+      <header className="bg-[#1a237e] text-white shadow-lg border-b border-white/10">
+        <div className="max-w-[1700px] mx-auto px-4 py-3 sm:px-6 lg:px-8">
+          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+            
+            {/* Title & Brand */}
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 bg-brand-accent rounded-lg shadow-inner border border-white/20">
+                <Languages className="h-7 w-7 text-white animate-pulse" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="bg-black/20 px-2 py-0.5 text-[10px] uppercase font-mono tracking-widest text-[#64b5f6] border border-white/10 rounded">
+                    نسخه سازمانی کایسون
+                  </span>
+                  <div className="flex items-center text-xs text-blue-200 gap-1" dir="ltr">
+                    <CheckCircle className="h-3 w-3 text-[#00bcd4]" /> Web-SSL Secure
+                  </div>
+                </div>
+                <h1 className="text-lg sm:text-xl font-bold tracking-tight text-white font-sans mt-0.5">
+                  سامانه مدیریت واژه‌نامه و ترجمه چندزبانه سازمانی
+                </h1>
+                <p className="text-[10px] text-white/70 font-mono uppercase tracking-widest">
+                  Enterprise Multilingual Translation Hub for Kayson Civil Engineering Co.
+                </p>
+              </div>
+            </div>
+
+            {/* AD Integration Simulation Controls */}
+            <div className="flex items-center gap-3 bg-black/20 px-4 py-2 rounded-lg border border-white/10 shadow-lg justify-between sm:justify-start">
+              <div className="flex items-center gap-2 text-right">
+                <div className="h-8 w-8 bg-brand-accent/20 rounded-full flex items-center justify-center border border-brand-accent/30 text-brand-accent">
+                  {currentUser.role === 'Admin' ? <ShieldAlert className="h-4 w-4" /> : <UserCheck className="h-4 w-4" />}
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                    {currentUser.name}
+                    <span className="text-[10px] font-mono bg-indigo-505 bg-slate-700 text-slate-300 px-1.5 py-0.1 rounded text-left">
+                      ({currentUser.role})
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-slate-400 font-mono">{currentUser.department}</div>
+                </div>
+              </div>
+
+              {/* Quick RBAC Tester Toggle */}
+              <div className="border-r border-white/10 h-8 pr-2 flex flex-col justify-center">
+                <label className="text-[9px] text-white/50 font-medium pb-1">شبیه‌ساز نقش اکتیودایرکتوری:</label>
+                <select 
+                  className="bg-black/40 border border-white/10 rounded text-xs px-1 py-0.5 text-white focus:outline-none"
+                  value={currentUser.username}
+                  onChange={(e) => {
+                    const found = adUsers.find(u => u.username === e.target.value);
+                    if (found) setCurrentUser(found);
+                  }}
+                >
+                  {adUsers.map(u => (
+                    <option key={u.username} value={u.username} className="bg-slate-950 text-white">
+                      {u.name} ({u.role})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+          </div>
+        </div>
+      </header>
+
+      {/* 2. Secondary Application System Bar */}
+      <section className="bg-slate-800 text-slate-200 px-4 py-2 border-b border-slate-900 text-xs shadow-inner">
+        <div className="max-w-[1700px] mx-auto flex flex-col sm:flex-row justify-between items-center gap-2">
+          <div className="flex items-center gap-3">
+            <span className="flex items-center gap-1">
+              <span className="h-2 w-2 rounded-full bg-green-400 block animate-ping"></span>
+              محیط استقرار: <strong className="text-white">Windows Server 2022 (شبکه محلی کایسون)</strong>
+            </span>
+            <span className="hidden md:inline">|</span>
+            <span className="hidden md:inline text-slate-300">
+              دیتابیس ابری: <strong className="text-cyan-400 font-mono">{process.env.GEMINI_API_KEY ? "متصل فعال" : "شبیه‌ساز لوکال"}</strong>
+            </span>
+          </div>
+          <div className="flex items-center gap-4">
+            <NetworkHealthIndicator onSystemLog={addSystemLog} />
+            <span className="hidden sm:inline text-slate-700">|</span>
+            <span className="font-mono">IP کاربر: <strong className="text-white">192.168.12.84</strong> (Kerberos Authorized Status)</span>
+            <span className="hidden sm:inline">|</span>
+            <span className="font-mono">{new Date().toLocaleDateString('fa-IR')}</span>
+          </div>
+        </div>
+      </section>
+
+      {/* 3. Primary Navigation & Body Container */}
+      <main className="flex-1 max-w-[1700px] w-full mx-auto p-4 sm:p-6 lg:p-8 flex flex-col gap-6">
+        
+        {/* Module Tabs Header */}
+        <div className="flex justify-start border-b border-slate-200 gap-1 overflow-x-auto bg-white p-2 rounded-xl shadow-sm">
+          <button
+            onClick={() => setActiveTab("translate")}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-bold transition-all ${
+              activeTab === "translate" 
+                ? "bg-brand-primary text-white shadow-md border-b-2 border-brand-accent animate-none" 
+                : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+            }`}
+          >
+            <Languages className="h-4 w-4" />
+            ترجمه و نویسه‌خوان متون و اسناد
+          </button>
+          
+          <button
+            onClick={() => setActiveTab("glossary")}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-bold transition-all ${
+              activeTab === "glossary" 
+                ? "bg-brand-primary text-white shadow-md border-b-2 border-brand-accent animate-none" 
+                : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+            }`}
+          >
+            <BookOpen className="h-4 w-4" />
+            واژه‌نامه تخصصی و گلاسری عمران
+          </button>
+
+          <button
+            onClick={() => setActiveTab("analytics")}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-bold transition-all ${
+              activeTab === "analytics" 
+                ? "bg-brand-primary text-white shadow-md border-b-2 border-brand-accent animate-none" 
+                : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+            }`}
+          >
+            <Activity className="h-4 w-4" />
+            داشبورد نظارت و عملکرد سیستم
+          </button>
+
+          <button
+            onClick={() => setActiveTab("docs")}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-bold transition-all ${
+              activeTab === "docs" 
+                ? "bg-brand-primary text-white shadow-md border-b-2 border-brand-accent animate-none" 
+                : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+            }`}
+          >
+            <FileText className="h-4 w-4" />
+            مستندات معماری و استقرار (۱۳ سند)
+          </button>
+        </div>
+
+        {/* 4. Tab Contents rendering */}
+        <div className="flex-1">
+          
+          {/* TAB 1: TRANSLATOR ENGINE & OCR SPEECH */}
+          {activeTab === "translate" && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              
+              {/* Left Column: Translation Box */}
+              <div className="lg:col-span-8 flex flex-col gap-6">
+                
+                {/* Live Translation Area */}
+                <div className="bg-white rounded-2xl shadow-md border border-slate-100 p-4 sm:p-6">
+                  
+                  {/* Language Selector bar */}
+                  <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-100">
+                    <div className="flex items-center gap-3">
+                      
+                      {/* Source Lang Selection */}
+                      <div className="flex items-center gap-1">
+                        <select 
+                          className="bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium p-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-primary focus:border-brand-primary"
+                          value={sourceLang}
+                          onChange={(e) => {
+                            setSourceLang(e.target.value);
+                            setIsAutoDetect(false);
+                          }}
+                          disabled={isAutoDetect}
+                        >
+                          <option value="fa">فارسی (Persian)</option>
+                          <option value="en">انگلیسی (English)</option>
+                          <option value="ru">روسی (Russian)</option>
+                        </select>
+                      </div>
+
+                      {/* Direction Swap Button */}
+                      <button 
+                        onClick={() => {
+                          const origSrc = sourceLang;
+                          setSourceLang(targetLang);
+                          setTargetLang(origSrc);
+                        }}
+                        className="p-2 hover:bg-slate-100 rounded-full transition-all text-slate-500"
+                        title="تعویض جهت ترجمه"
+                      >
+                        <RefreshCw className="h-4 w-4" />
+                      </button>
+
+                      {/* Target Lang Selection */}
+                      <div className="flex items-center gap-1">
+                        <select 
+                          className="bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium p-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-primary focus:border-brand-primary"
+                          value={targetLang}
+                          onChange={(e) => setTargetLang(e.target.value)}
+                        >
+                          <option value="en">انگلیسی (English)</option>
+                          <option value="fa">فارسی (Persian)</option>
+                          <option value="ru">روسی (Russian)</option>
+                        </select>
+                      </div>
+
+                      {/* Auto Detect Checkbox */}
+                      <div className="flex items-center gap-1.5 mr-2">
+                        <input 
+                          type="checkbox" 
+                          id="chkAuto" 
+                          checked={isAutoDetect} 
+                          onChange={(e) => setIsAutoDetect(e.target.checked)}
+                          className="h-4 w-4 rounded border-gray-300 text-brand-primary focus:ring-brand-primary"
+                        />
+                        <label htmlFor="chkAuto" className="text-xs text-slate-500 select-none cursor-pointer font-medium">
+                          تشخیص خودکار مبدا
+                        </label>
+                      </div>
+
+                    </div>
+
+                     {/* Comparison Control / Engine selection Priority */}
+                    <div className="flex flex-wrap items-center gap-4">
+                      {/* Toggle Comparison Mode Button */}
+                      <button
+                        onClick={() => {
+                          const nextMode = !isComparisonMode;
+                          setIsComparisonMode(nextMode);
+                          if (nextMode && !comparisonTranslatedText) {
+                            setComparisonTranslatedText("");
+                          }
+                          addSystemLog(nextMode ? "فعال‌سازی حالت مقایسه همزمان موتورها" : "غیرفعال‌سازی حالت مقایسه‌ای");
+                        }}
+                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all border ${
+                          isComparisonMode
+                            ? "bg-amber-500/10 text-amber-700 border-amber-500/30"
+                            : "bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200"
+                        }`}
+                        title="مقایسه همزمان دو موتور ترجمه"
+                      >
+                        <Columns className="h-3.5 w-3.5 text-amber-600" />
+                        {isComparisonMode ? "حالت مقایسه دو موتور (فعال)" : "سوئیچ به حالت مقایسه‌ای"}
+                      </button>
+
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs text-slate-400 font-medium">
+                          {isComparisonMode ? "موتور اول:" : "انتخاب موتور ترجمه:"}
+                        </span>
+                        <select 
+                          className="bg-brand-light border border-slate-200 rounded-lg text-xs p-2 text-brand-primary font-bold focus:outline-none"
+                          value={selectedEngine}
+                          onChange={(e) => setSelectedEngine(e.target.value)}
+                        >
+                          {engines.filter(eng => eng.enabled).map(eng => (
+                            <option key={eng.id} value={eng.id}>
+                              {eng.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {isComparisonMode && (
+                        <div className="flex items-center gap-2 animate-fade-in">
+                          <span className="text-xs text-slate-400 font-medium">موتور دوم:</span>
+                          <select 
+                            className="bg-amber-50 border border-amber-200 rounded-lg text-xs p-2 text-amber-700 font-bold focus:outline-none"
+                            value={comparisonEngine}
+                            onChange={(e) => setComparisonEngine(e.target.value)}
+                          >
+                            {engines.filter(eng => eng.enabled).map(eng => (
+                              <option key={eng.id} value={eng.id}>
+                                {eng.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+
+                      {isComparisonMode && (
+                        <button
+                          onClick={handleExportPDF}
+                          disabled={!sourceText.trim() || !translatedText || !comparisonTranslatedText}
+                          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all border ${
+                            (!sourceText.trim() || !translatedText || !comparisonTranslatedText)
+                              ? "bg-slate-50 text-slate-400 border-slate-200 cursor-not-allowed opacity-60"
+                              : "bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-500 hover:shadow-md cursor-pointer transition-transform active:scale-95"
+                          }`}
+                          title={(!sourceText.trim() || !translatedText || !comparisonTranslatedText) ? "ابتدا فرآیند مقایسه را انجام دهید" : "دانلود گزارش رسمی ممیزی و کیفیت‌سنجی به صورت فایل PDF"}
+                        >
+                          <FileText className="h-3.5 w-3.5" />
+                          دانلود گزارش ممیزی (PDF)
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                   {/* Input and Output Fields */}
+                  <div className="flex flex-col gap-6 mt-6">
+                    
+                    {/* Source Input Textarea */}
+                    <div className="flex flex-col relative bg-slate-50 rounded-xl p-3 border border-slate-200">
+                      <div className="flex justify-between items-center pb-2 border-b border-slate-100 text-[11px] text-slate-400 font-bold">
+                        <span className="text-[12px] font-black text-slate-900">عبارت اصلی (متن مبدا) {isAutoDetect && <span className="text-brand-accent">(آماده تشخیص خودکار)</span>}</span>
+                        <span>{sourceText.length} کاراکتر</span>
+                      </div>
+                      
+                      <textarea
+                        ref={sourceRef}
+                        className="w-full min-h-[80px] bg-transparent resize-none focus:outline-none text-sm text-slate-800 py-2 leading-relaxed overflow-hidden"
+                        placeholder="متن فنی، مکاتبات کارگاهی یا آیین‌نامه‌های سازه‌ای را وارد کنید..."
+                        value={sourceText}
+                        onChange={(e) => setSourceText(e.target.value)}
+                        dir={sourceLang === 'fa' ? 'rtl' : 'ltr'}
+                      />
+
+                      {/* Terminology dynamic badge overlay */}
+                      {terminologyAlerts.length > 0 && (
+                        <div className="mt-2 p-2.5 bg-amber-50 rounded-lg border border-amber-200 flex flex-col gap-1">
+                          <span className="text-[10px] text-amber-800 font-bold flex items-center gap-1">
+                            <Sparkles className="h-3 w-3" /> اصطلاحات مصوب شرکت کایسون در متن یافت شد:
+                          </span>
+                          <div className="flex flex-wrap gap-1.5 mt-1">
+                            {terminologyAlerts.map((alert, idx) => (
+                              <div key={idx} className="group relative bg-white border border-amber-300 text-amber-900 rounded-md px-2 py-0.5 text-xs font-semibold cursor-help" title={`${alert.term}: ${alert.definition}`}>
+                                {alert.term} ➔ <span className="text-brand-primary">{alert.replacement}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="flex justify-between items-center mt-2 pt-2 border-t border-slate-100">
+                        {/* Audio Dictation button inline */}
+                        <button
+                          onClick={toggleDictation}
+                          className={`flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                            isDictating 
+                              ? "bg-red-500 text-white animate-pulse" 
+                              : "bg-brand-primary/10 text-brand-primary hover:bg-brand-primary/20"
+                          }`}
+                        >
+                          {isDictating ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
+                          {isDictating ? "پایان ضبط..." : "املا گفتاری (STT)"}
+                        </button>
+
+                        <button 
+                          onClick={() => setSourceText("")} 
+                          className="text-xs text-slate-400 hover:text-slate-600"
+                        >
+                          پاک کردن محتوا
+                        </button>
+                      </div>
+
+                      {/* STT Reactive Canvas visualizer Overlay */}
+                      {isDictating && (
+                        <div className="absolute inset-0 bg-slate-900/90 rounded-xl flex flex-col items-center justify-center p-4 text-white z-10">
+                          <Mic className="h-10 w-10 text-brand-accent animate-bounce mb-2" />
+                          <div className="text-sm font-bold mb-1">سیستم پردازنده صوتی کایسون</div>
+                          <p className="text-xs text-slate-300 text-center mb-4">{sttProgressMessage}</p>
+                          <canvas ref={canvasRef} width={200} height={50} className="w-48 h-12 bg-slate-800 rounded border border-slate-700" />
+                          
+                          <div className="flex items-center gap-3 mt-4">
+                            <select 
+                              className="bg-slate-800 border border-slate-700 text-xs text-brand-secondary rounded p-1"
+                              value={sttLanguage}
+                              onChange={(e) => setSttLanguage(e.target.value)}
+                            >
+                              <option value="fa">کلماتی فارسی (Persian)</option>
+                              <option value="en">کلمات انگلیسی (English)</option>
+                            </select>
+                            <button
+                              onClick={toggleDictation}
+                              className="bg-brand-accent text-white font-bold text-xs px-4 py-1.5 rounded hover:bg-brand-accent/90"
+                            >
+                              اتمام فرآیند و ترانسکریپت
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                    </div>
+
+                    {/* Target Translation Textarea - Engine 1 */}
+                    <div className={`flex flex-col rounded-xl p-3 border transition-all ${isComparisonMode ? 'bg-indigo-50/20 border-indigo-200' : 'bg-slate-50 border-slate-200'}`}>
+                      <div className={`flex justify-between items-center pb-2 border-b text-[12px] font-black ${isComparisonMode ? 'border-indigo-100 text-indigo-900' : 'border-slate-100 text-slate-900'}`}>
+                        <span>
+                          {isComparisonMode 
+                            ? `ترجمه موتور اول (${engines.find(e => e.id === selectedEngine)?.name || selectedEngine})` 
+                            : `ترجمه شده (${detectedLanguageText || "هدف"})`}
+                        </span>
+                        <span>{translatedText.length} کاراکتر</span>
+                      </div>
+                      
+                      <textarea
+                        ref={trans1Ref}
+                        className="w-full min-h-[80px] bg-transparent resize-none focus:outline-none text-sm text-slate-800 py-2 leading-relaxed overflow-hidden"
+                        placeholder="ترجمه نهایی در این بخش ظاهر خواهد شد..."
+                        value={translatedText}
+                        readOnly
+                        dir={targetLang === 'fa' ? 'rtl' : 'ltr'}
+                      />
+
+                      <div className={`flex justify-between items-center mt-2 pt-2 border-t ${isComparisonMode ? 'border-indigo-100' : 'border-slate-100'}`}>
+                        <div className="flex items-center gap-1.5">
+                          <button 
+                            onClick={handleSummarize}
+                            disabled={isSummarizing || !translatedText}
+                            className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                              !translatedText 
+                                ? "bg-slate-100 text-slate-400 cursor-not-allowed" 
+                                : "bg-teal-50 text-teal-700 hover:bg-teal-100"
+                            }`}
+                          >
+                            <Sparkles className="h-3 w-3" />
+                            خلاصه‌نویسی این متن
+                          </button>
+                          <select 
+                            className="bg-white border border-slate-200 text-[10px] p-1.5 rounded"
+                            value={summaryType}
+                            onChange={(e: any) => setSummaryType(e.target.value)}
+                            disabled={!translatedText}
+                          >
+                            <option value="short">کوتاه</option>
+                            <option value="detailed">جامع</option>
+                            <option value="bullets">آیتم‌وار</option>
+                          </select>
+                        </div>
+
+                        {/* Interactive Engine 1 Quality Stars */}
+                        <div className="flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-50/50 border border-indigo-100/50">
+                          <span className="text-[10px] text-indigo-900 font-bold">کیفیت ترجمه:</span>
+                          <div className="flex items-center gap-0.5">
+                            {[1, 2, 3, 4, 5].map((star) => (
+                              <button
+                                key={star}
+                                disabled={!translatedText}
+                                onClick={() => handleRateEngine(selectedEngine, star, true)}
+                                className={`transition-all focus:outline-none p-0.5 ${
+                                  !translatedText
+                                    ? "text-slate-300 cursor-not-allowed"
+                                    : star <= engineOneRating
+                                      ? "text-amber-500 hover:scale-110"
+                                      : "text-slate-300 hover:text-amber-400"
+                                }`}
+                                title={`${star} ستاره`}
+                              >
+                                <Star className={`h-3 w-3 ${star <= engineOneRating ? 'fill-amber-500 text-amber-500' : 'text-slate-300'}`} />
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <button 
+                          onClick={() => {
+                            navigator.clipboard.writeText(translatedText);
+                            addSystemLog(`ترجمه موتور ${selectedEngine} کپی شد.`);
+                            alert("ترجمه با موفقیت کپی شد.");
+                          }}
+                          className="text-xs text-slate-500 hover:text-slate-800 flex items-center gap-1"
+                          disabled={!translatedText}
+                        >
+                          <Download className="h-3.5 w-3.5" /> کپی متن
+                        </button>
+                      </div>
+
+                    </div>
+
+                    {/* Target Translation Textarea - Engine 2 (Comparison Mode Only) */}
+                    {isComparisonMode && (
+                      <div className="flex flex-col bg-amber-50/20 rounded-xl p-3 border border-amber-200 animate-fade-in">
+                        <div className="flex justify-between items-center pb-2 border-b border-amber-200 text-[12px] text-amber-950 font-black">
+                          <span>{`ترجمه موتور دوم (${engines.find(e => e.id === comparisonEngine)?.name || comparisonEngine})`}</span>
+                          <span>{comparisonTranslatedText.length} کاراکتر</span>
+                        </div>
+                        
+                        <textarea
+                          ref={trans2Ref}
+                          className="w-full min-h-[80px] bg-transparent resize-none focus:outline-none text-sm text-slate-800 py-2 leading-relaxed overflow-hidden"
+                          placeholder="ترجمه موتور دوم همزمان در این بخش ظاهر می‌شود..."
+                          value={comparisonTranslatedText}
+                          readOnly
+                          dir={targetLang === 'fa' ? 'rtl' : 'ltr'}
+                        />
+
+                        <div className="flex justify-between items-center mt-2 pt-2 border-t border-amber-100">
+                          {/* Interactive Engine 2 Quality Stars */}
+                          <div className="flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50 border border-amber-200/50">
+                            <span className="text-[10px] text-amber-900 font-bold">کیفیت ترجمه:</span>
+                            <div className="flex items-center gap-0.5">
+                              {[1, 2, 3, 4, 5].map((star) => (
+                                <button
+                                  key={star}
+                                  disabled={!comparisonTranslatedText}
+                                  onClick={() => handleRateEngine(comparisonEngine, star, false)}
+                                  className={`transition-all focus:outline-none p-0.5 ${
+                                    !comparisonTranslatedText
+                                      ? "text-slate-300 cursor-not-allowed"
+                                      : star <= engineTwoRating
+                                        ? "text-amber-500 hover:scale-110"
+                                        : "text-slate-300 hover:text-amber-400"
+                                  }`}
+                                  title={`${star} ستاره`}
+                                >
+                                  <Star className={`h-3 w-3 ${star <= engineTwoRating ? 'fill-amber-500 text-amber-500' : 'text-slate-300'}`} />
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                          
+                          <button 
+                            onClick={() => {
+                              navigator.clipboard.writeText(comparisonTranslatedText);
+                              addSystemLog(`ترجمه موتور ${comparisonEngine} کپی شد.`);
+                              alert("ترجمه موتور دوم با موفقیت کپی شد.");
+                            }}
+                            className="text-xs text-slate-500 hover:text-slate-800 flex items-center gap-1"
+                            disabled={!comparisonTranslatedText}
+                          >
+                            <Download className="h-3.5 w-3.5" /> کپی متن
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                  </div>
+
+                  {/* Summary output container */}
+                  {summarizedOutput && (
+                    <div className="mt-4 p-4 bg-teal-50 border border-teal-200 rounded-xl relative">
+                      <h4 className="text-xs font-bold text-teal-800 mb-1 flex items-center gap-1">
+                        <Sparkles className="h-3.5 w-3.5" /> خلاصه تخصصی هوشمند:
+                      </h4>
+                      <p className="text-xs text-teal-950 leading-relaxed whitespace-pre-line">{summarizedOutput}</p>
+                      <button 
+                        onClick={() => setSummarizedOutput("")} 
+                        className="absolute top-2 left-2 text-[10px] text-teal-500 hover:text-teal-700"
+                      >
+                        بستن خلاصه
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Smart Project Tagging Subsection */}
+                  {(translatedText || comparisonTranslatedText) && (
+                    <div className="mt-6 border-t border-slate-100 pt-6">
+                      <div className="bg-slate-50 rounded-2xl border border-slate-200 p-4 sm:p-5 relative overflow-hidden">
+                        
+                        {/* Decorative background logo */}
+                        <div className="absolute top-0 left-0 w-24 h-24 bg-brand-primary/5 rounded-full blur-2xl -translate-x-6 -translate-y-6 pointer-events-none" />
+
+                        {/* Heading */}
+                        <div className="flex flex-wrap items-center justify-between gap-3 mb-4 relative z-10">
+                          <div className="flex items-center gap-2">
+                            <div className="p-1.5 bg-brand-primary/10 text-brand-primary rounded-lg">
+                              <Tag className="h-4 w-4" />
+                            </div>
+                            <div>
+                              <h4 className="text-sm font-black text-slate-800">
+                                موتور تطبیق و برچسب‌گذاری هوشمند پروژه (KayTag)
+                              </h4>
+                              <p className="text-[10px] text-slate-400 font-bold">
+                                مانیتورینگ معنایی و طبقه‌بندی هوشمند اسناد ترجمه بین پروژه‌های عمرانی کایسون
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            {isComparisonMode && (
+                              <div className="flex items-center bg-white border border-slate-200 rounded-lg p-0.5 text-xs">
+                                <button
+                                  onClick={() => setTaggingSourceType('primary')}
+                                  className={`px-2.5 py-1 rounded-md font-bold transition-all ${
+                                    taggingSourceType === 'primary'
+                                      ? "bg-indigo-600 text-white shadow-sm"
+                                      : "text-slate-500 hover:text-slate-900"
+                                  }`}
+                                >
+                                  موتور اول
+                                </button>
+                                <button
+                                  onClick={() => setTaggingSourceType('secondary')}
+                                  className={`px-2.5 py-1 rounded-md font-bold transition-all ${
+                                    taggingSourceType === 'secondary'
+                                      ? "bg-amber-600 text-white shadow-sm"
+                                      : "text-slate-500 hover:text-slate-900"
+                                  }`}
+                                >
+                                  موتور دوم
+                                </button>
+                              </div>
+                            )}
+
+                            <button
+                              onClick={() => handleSmartTagging()}
+                              disabled={isAnalyzingTags}
+                              className="flex items-center gap-1.5 px-3 py-1.5 bg-brand-primary text-white rounded-lg text-xs font-bold hover:bg-brand-primary/95 transition-all shadow-sm active:scale-95"
+                            >
+                              <RefreshCw className={`h-3 w-3 ${isAnalyzingTags ? 'animate-spin' : ''}`} />
+                              بروزرسانی تحلیل
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Inner Body */}
+                        {isAnalyzingTags ? (
+                          <div className="bg-white border border-slate-100 rounded-xl p-6 flex flex-col items-center justify-center gap-3">
+                            <div className="flex items-center gap-1">
+                              <span className="w-2 h-2 rounded-full bg-indigo-500 animate-bounce duration-300" />
+                              <span className="w-2 h-2 rounded-full bg-indigo-500 animate-bounce delay-100 duration-300" />
+                              <span className="w-2 h-2 rounded-full bg-indigo-500 animate-bounce delay-200 duration-300" />
+                            </div>
+                            <span className="text-xs font-bold text-indigo-900">
+                              در حال اجرای خوشه‌بندی معنایی و تطبیق ساختاری لغات با دیتابیس کایسون...
+                            </span>
+                          </div>
+                        ) : projectTaggingResults.length > 0 ? (
+                          <div className="flex flex-col gap-3 relative z-10">
+                            
+                            {/* Main Top Match Card */}
+                            {(() => {
+                              const topMatch = projectTaggingResults[0];
+                              const scoreColor = topMatch.score >= 70 ? 'text-emerald-600 bg-emerald-50 border-emerald-100' : (topMatch.score >= 40 ? 'text-amber-600 bg-amber-50 border-amber-100' : 'text-slate-500 bg-slate-100 border-slate-200');
+                              const barColor = topMatch.score >= 70 ? 'bg-emerald-500' : (topMatch.score >= 40 ? 'bg-amber-500' : 'bg-slate-400');
+                              
+                              return (
+                                <div className="bg-white border-2 border-indigo-600/30 rounded-xl p-4 shadow-sm relative overflow-hidden">
+                                  <div className="absolute top-2 left-2 bg-indigo-600 text-white text-[9px] font-black px-2 py-0.5 rounded-full uppercase tracking-wider">
+                                    پروژه پیشنهادی کای‌تگ
+                                  </div>
+
+                                  <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+                                    
+                                    {/* Left part: Title and location */}
+                                    <div className="md:col-span-4 border-l border-slate-100 pl-4">
+                                      <div className="text-xs text-slate-400 font-bold mb-0.5">{topMatch.location}</div>
+                                      <h5 className="font-black text-slate-900 text-sm mb-1">{topMatch.nameFa}</h5>
+                                      <div className="text-[10px] text-slate-400 font-mono tracking-wide">{topMatch.nameEn}</div>
+                                    </div>
+
+                                    {/* Middle part: Match Score & matched terms */}
+                                    <div className="md:col-span-5 flex flex-col gap-2">
+                                      {/* Progress scale */}
+                                      <div>
+                                        <div className="flex justify-between items-center text-[11px] mb-1">
+                                          <span className="text-slate-500 font-bold">شاخص انطباق معنایی (Similarity):</span>
+                                          <span className="text-brand-primary font-black">{topMatch.score}%</span>
+                                        </div>
+                                        <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
+                                          <div className={`h-full ${barColor} rounded-full transition-all duration-500`} style={{ width: `${topMatch.score}%` }} />
+                                        </div>
+                                      </div>
+
+                                      {/* Match keywords */}
+                                      {topMatch.matchedKeywords && topMatch.matchedKeywords.length > 0 && (
+                                        <div className="flex flex-wrap gap-1 items-center">
+                                          <span className="text-[9px] text-slate-400 font-bold">لغات کلیدی مرجع:</span>
+                                          {topMatch.matchedKeywords.map((kw: string, i: number) => (
+                                            <span key={i} className="text-[9px] bg-slate-50 text-slate-600 border border-slate-100 px-1.5 py-0.5 rounded font-medium">
+                                              {kw}
+                                            </span>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </div>
+
+                                    {/* Right part: Action / Explanation */}
+                                    <div className="md:col-span-3 flex flex-col gap-1.5 justify-center">
+                                      <div className={`p-1.5 rounded-lg border text-[10px] font-bold ${scoreColor}`}>
+                                        {topMatch.explanation}
+                                      </div>
+                                    </div>
+
+                                  </div>
+
+                                  {/* Suggested tags actions */}
+                                  {topMatch.suggestedTags && topMatch.suggestedTags.length > 0 && (
+                                    <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap gap-2 items-center">
+                                      <span className="text-[10px] text-indigo-900 font-black">برچسب‌های تخصصی تولیدی:</span>
+                                      {topMatch.suggestedTags.map((tag: string, idx: number) => (
+                                        <button
+                                          key={idx}
+                                          onClick={() => {
+                                            navigator.clipboard.writeText(tag);
+                                            alert(`برچسب "#${tag}" در حافظه کپی شد!`);
+                                          }}
+                                          className="text-[10px] bg-indigo-50 text-indigo-700 hover:bg-indigo-100 px-2 py-1 rounded-full font-extrabold transition-all border border-indigo-100/50 flex items-center gap-1 cursor-pointer"
+                                          title="کلیک برای کپی تگ"
+                                        >
+                                          <span>#{tag}</span>
+                                        </button>
+                                      ))}
+                                      
+                                      <button
+                                        onClick={() => {
+                                          addSystemLog(`ثبت گواهی ممیزی و انتساب پروژه به سند جاری: ${topMatch.nameFa}`);
+                                          alert(`سند ترجمه جاری با موفقیت تحت شناسه فنی پروژه "${topMatch.nameFa}" طبقه‌بندی و بایگانی شد.`);
+                                        }}
+                                        className="mr-auto text-[10px] bg-emerald-600 hover:bg-emerald-700 text-white font-black px-3 py-1 rounded-lg transition-transform active:scale-95 shadow-sm cursor-pointer"
+                                      >
+                                        تایید و انتساب رسمی پروژه
+                                      </button>
+                                    </div>
+                                  )}
+
+                                </div>
+                              );
+                            })()}
+
+                            {/* Secondary matches grid */}
+                            {projectTaggingResults.slice(1, 4).length > 0 && (
+                              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                                {projectTaggingResults.slice(1, 4).map((proj, idx) => {
+                                  const scorePercent = proj.score || 0;
+                                  const barColor = scorePercent >= 60 ? 'bg-indigo-500' : (scorePercent >= 30 ? 'bg-amber-400' : 'bg-slate-300');
+                                  
+                                  return (
+                                    <div key={idx} className="bg-white border border-slate-100 rounded-xl p-3 shadow-2xs flex flex-col justify-between">
+                                      <div>
+                                        <div className="flex justify-between items-start mb-1 text-[11px]">
+                                          <span className="font-extrabold text-slate-800 line-clamp-1">{proj.nameFa}</span>
+                                          <span className="font-mono text-slate-400">{scorePercent}%</span>
+                                        </div>
+                                        <div className="w-full bg-slate-100 h-1 rounded-full overflow-hidden mb-2">
+                                          <div className={`h-full ${barColor} rounded-full`} style={{ width: `${scorePercent}%` }} />
+                                        </div>
+                                        <p className="text-[10px] text-slate-400 leading-relaxed line-clamp-2">
+                                          {proj.scope}
+                                        </p>
+                                      </div>
+
+                                      <div className="mt-3 pt-2 border-t border-slate-50 flex items-center justify-between">
+                                        <span className="text-[9px] text-slate-400 font-bold">{proj.location}</span>
+                                        <button
+                                          onClick={() => {
+                                            const rotated = [...projectTaggingResults];
+                                            const clickedIndex = idx + 1; // offset by top item
+                                            const selectedObj = rotated[clickedIndex];
+                                            rotated.splice(clickedIndex, 1);
+                                            rotated.unshift(selectedObj);
+                                            setProjectTaggingResults(rotated);
+                                            setSelectedProjectStamp(selectedObj.id);
+                                            addSystemLog(`پروژه ${selectedObj.nameFa} به عنوان پروژه مرجع انتخاب شد.`);
+                                          }}
+                                          className="text-[9px] text-indigo-600 hover:text-indigo-800 font-extrabold transition-all cursor-pointer"
+                                        >
+                                          مشاهده جزئیات بیشتر ←
+                                        </button>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+
+                          </div>
+                        ) : (
+                          <div className="bg-white border border-slate-100 rounded-xl p-5 text-center">
+                            <p className="text-xs text-slate-500 font-medium">
+                              متن ترجمه‌شده معتبری یافت نشد. پس از دریافت ترجمه از موتورهای بالا، فرآیند طبقه‌بندی و برچسب‌گذاری به طور خودکار اجرا خواهد شد.
+                            </p>
+                          </div>
+                        )}
+
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Action row */}
+                  <div className="flex justify-end mt-6">
+                    <button
+                      onClick={handleTranslate}
+                      disabled={isTranslating || !sourceText.trim()}
+                      className={`flex items-center gap-2 px-6 py-3 rounded-xl font-bold text-white shadow-md transition-all ${
+                        !sourceText.trim() 
+                          ? "bg-slate-300 cursor-not-allowed" 
+                          : "bg-brand-primary hover:bg-brand-primary/95 hover:shadow-lg"
+                      }`}
+                    >
+                      {isTranslating ? (
+                        <>
+                          <RefreshCw className="h-4 w-4 animate-spin" />
+                          در حال ارسال به سرور...
+                        </>
+                      ) : (
+                        <>
+                          <Languages className="h-4 w-4" />
+                          ارسال و ترجمه تخصصی
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                </div>
+
+                {/* File translation & structure keeping */}
+                <div className="bg-white rounded-2xl shadow-md border border-slate-100 p-4 sm:p-6">
+                  <div className="flex items-center gap-2 mb-4">
+                    <FileText className="h-5 w-5 text-brand-primary" />
+                    <h3 className="text-sm font-bold text-slate-800">ترجمه گروهی پرونده‌ها با حفظ فرمت اصلی</h3>
+                  </div>
+                  <p className="text-xs text-slate-500 mb-6 leading-relaxed">
+                    فایل‌های مناقصات، جداول مقادیر کار (BoQ) یا مکاتبات در قالب‌های استاندارد <strong className="text-slate-700">DOCX, XLSX, PDF, TXT</strong> را بارگذاری کنید. موتور بومی فرمت کلی و سبک سند را بدون تغییر نگه می‌دارد.
+                  </p>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    
+                    {/* File Dropzone */}
+                    <div className="border-2 border-dashed border-slate-300 hover:border-brand-primary bg-slate-50 rounded-xl p-6 text-center transition-all cursor-pointer relative group">
+                      <input 
+                        type="file" 
+                        accept=".docx,.xlsx,.pdf,.txt" 
+                        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                        onChange={handleFileTranslateUpload}
+                        disabled={isUploadingFile}
+                      />
+                      <Upload className="h-10 w-10 text-slate-400 group-hover:text-brand-primary mx-auto mb-3" />
+                      <div className="text-xs font-bold text-slate-700 group-hover:text-brand-primary mb-1">
+                        انتخاب سند یا درگ افکت
+                      </div>
+                      <p className="text-[10px] text-slate-400">حداکثر حجم مجاز: ۲۰ مگابایت</p>
+                    </div>
+
+                    {/* Progress log list */}
+                    <div className="flex flex-col gap-3 justify-center">
+                      <div className="text-xs font-bold text-slate-600 mb-1 flex justify-between">
+                        <span>صف پردازش اسناد سازمانی:</span>
+                        {isUploadingFile && <span className="text-brand-accent animate-pulse font-mono">در حال تحلیل...</span>}
+                      </div>
+
+                      <div className="flex flex-col gap-2 max-h-36 overflow-y-auto pr-1">
+                        {uploadedFiles.map((file) => (
+                          <div key={file.id} className="bg-slate-50 border border-slate-200/80 rounded-lg p-2.5 flex items-center justify-between text-xs gap-2">
+                            <div className="flex items-center gap-2 truncate">
+                              <span className="p-1 bg-amber-100 text-amber-800 rounded font-bold text-[9px] uppercase">
+                                {file.name.split('.').pop()}
+                              </span>
+                              <div className="truncate">
+                                <div className="font-semibold text-slate-700 truncate" title={file.name}>{file.name}</div>
+                                <div className="text-[10px] text-slate-400">{file.size} ❖ {file.source}➔{file.target}</div>
+                              </div>
+                            </div>
+                            
+                            <div className="text-left font-mono">
+                              {file.status === "done" ? (
+                                <a 
+                                  href={`data:text/plain;charset=utf-8,${encodeURIComponent("Translated Kayson Co. File content " + file.name)}`}
+                                  download={file.translatedName}
+                                  className="flex items-center gap-1 text-emerald-600 hover:text-emerald-700 font-bold bg-emerald-50 px-2 py-1 rounded border border-emerald-200 hover:bg-emerald-100"
+                                >
+                                  <Download className="h-3 w-3" /> دانلود نسخه ترجمه شده
+                                </a>
+                              ) : (
+                                <div className="text-[10px] bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5 text-amber-700 animate-pulse">
+                                  {file.progress}% در حال انجام
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                    </div>
+
+                  </div>
+
+                </div>
+
+              </div>
+
+              {/* Right Column: OCR Tools & Quick Terms */}
+              <div className="lg:col-span-4 flex flex-col gap-6">
+                
+                {/* Visual OCR Text Extraction Tool */}
+                <div className="bg-white rounded-2xl shadow-md border border-slate-100 p-5">
+                  <div className="flex items-center justify-between mb-4">
+                    <div className="flex items-center gap-2">
+                      <Globe className="h-5 w-5 text-brand-primary" />
+                      <h3 className="text-sm font-black text-slate-800">نویسه‌خوان تصاویر اسناد (OCR)</h3>
+                    </div>
+                    <span className="bg-indigo-50 text-indigo-700 text-[10px] font-black px-2 py-0.5 rounded border border-indigo-100/50">
+                      مجهز به سیستم ممیزی کایسون
+                    </span>
+                  </div>
+                  
+                  <p className="text-[11px] text-slate-500 mb-4 leading-relaxed">
+                    تصویر جدول نقشه عمران، گزارش‌های غیررسمی یا فاکتورها را بارگذاری کرده، منطقه مورد نظر را کادربندی کنید و مدل نوع سند را جهت ترخیص متن انتخاب کنید.
+                  </p>
+
+                  <div className="flex flex-col gap-4">
+                    {/* Image Uploader */}
+                    <div className="border border-dashed border-slate-200 bg-slate-50 rounded-lg p-4 text-center relative hover:bg-slate-100 transition-all">
+                      <input 
+                        type="file" 
+                        accept="image/*" 
+                        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                        onChange={handleOcrUpload}
+                        disabled={isProcessingOcr}
+                      />
+                      <span className="text-xs font-bold text-indigo-700 block mb-1">بارگذاری عکس یا اسکن نقشه (.jpg, .png, .tiff)</span>
+                      <span className="text-[10px] text-slate-400 font-mono italic">
+                        {ocrImageName ? `فایل انتخابی: ${ocrImageName}` : "هنوز فایل گرافیکی انتخاب نشده"}
+                      </span>
+                    </div>
+
+                    {/* Integrated Interactive Studio */}
+                    {ocrImage && (
+                      <div className="space-y-4">
+                        
+                        {/* Interactive ROI Preview Container with visual presets overlay */}
+                        <div>
+                          <label className="text-[10px] font-extrabold text-slate-500 block mb-1.5">
+                            قدم ۱: تنظیم فریم محدوده مورد نظر (Region of Interest - ROI):
+                          </label>
+                          
+                          <div 
+                            className="relative rounded-xl overflow-hidden max-h-56 border-2 border-slate-300 bg-slate-900 select-none group cursor-crosshair shadow-inner"
+                            style={{ height: "200px" }}
+                            onClick={(e) => {
+                              setOcrRoiPreset("custom");
+                              const rect = e.currentTarget.getBoundingClientRect();
+                              const x = Math.round(((e.clientX - rect.left) / rect.width) * 100);
+                              const y = Math.round(((e.clientY - rect.top) / rect.height) * 100);
+                              
+                              // Logic to move closest handle/boundary
+                              const distToStart = Math.hypot(x - ocrCustomCoords.xMin, y - ocrCustomCoords.yMin);
+                              const distToEnd = Math.hypot(x - ocrCustomCoords.xMax, y - ocrCustomCoords.yMax);
+                              
+                              if (distToStart < distToEnd) {
+                                setOcrCustomCoords(prev => ({
+                                  ...prev,
+                                  xMin: Math.min(x, prev.xMax - 3),
+                                  yMin: Math.min(y, prev.yMax - 3)
+                                }));
+                                addSystemLog(`نقطه آغاز محدوده کاستوم: ${x}٪ ، ${y}٪`);
+                              } else {
+                                setOcrCustomCoords(prev => ({
+                                  ...prev,
+                                  xMax: Math.max(x, prev.xMin + 3),
+                                  yMax: Math.max(y, prev.yMin + 3)
+                                }));
+                                addSystemLog(`نقطه پایان محدوده کاستوم: ${x}٪ ، ${y}٪`);
+                              }
+                            }}
+                          >
+                            <img 
+                              src={ocrImage} 
+                              alt="OCR crop preview" 
+                              className="w-full h-full object-contain pointer-events-none" 
+                            />
+                            
+                            {/* Overlay 1: Full active screen state */}
+                            {ocrRoiPreset === "full" && (
+                              <div className="absolute inset-0 border-4 border-emerald-500/80 bg-emerald-500/5 transition-all duration-300 pointer-events-none">
+                                <span className="absolute top-2 right-2 bg-emerald-600 text-white text-[9px] font-black px-2 py-0.5 rounded shadow">
+                                  تمام صفحه (Full Frame)
+                                </span>
+                              </div>
+                            )}
+
+                            {/* Overlay 2: Header (top 30%) */}
+                            {ocrRoiPreset === "heading" && (
+                              <div className="absolute top-0 left-0 w-full h-[30%] border-b-2 border-dashed border-sky-500 bg-sky-500/10 transition-all duration-300 pointer-events-none flex items-end justify-center">
+                                <span className="mb-1 bg-sky-600 text-white text-[9px] font-black px-2 py-0.5 rounded shadow">
+                                  سربرگ و کادر توضیحات نقشه (Top Heading)
+                                </span>
+                              </div>
+                            )}
+
+                            {/* Overlay 3: Footer table (bottom 40%) */}
+                            {ocrRoiPreset === "footer_table" && (
+                              <div className="absolute bottom-0 left-0 w-full h-[40%] border-t-2 border-dashed border-amber-500 bg-amber-500/10 transition-all duration-300 pointer-events-none flex items-start justify-center">
+                                <span className="mt-1 bg-amber-600 text-white text-[9px] font-black px-2 py-0.5 rounded shadow">
+                                  جدول مشخصات و برگه کمیت‌ها (Footer Specs)
+                                </span>
+                              </div>
+                            )}
+
+                            {/* Overlay 4: Left half */}
+                            {ocrRoiPreset === "left_pane" && (
+                              <div className="absolute top-0 left-0 w-1/2 h-full border-r-2 border-dashed border-teal-500 bg-teal-500/10 transition-all duration-300 pointer-events-none flex items-center justify-center">
+                                <span className="bg-teal-600 text-white text-[9px] font-black px-2 py-0.5 rounded shadow rotate-90">
+                                  نیمه چپ (Left Segment)
+                                </span>
+                              </div>
+                            )}
+
+                            {/* Overlay 5: Right half */}
+                            {ocrRoiPreset === "right_pane" && (
+                              <div className="absolute top-0 right-0 w-1/2 h-full border-l-2 border-dashed border-purple-500 bg-purple-500/10 transition-all duration-300 pointer-events-none flex items-center justify-center">
+                                <span className="bg-purple-600 text-white text-[9px] font-black px-2 py-0.5 rounded shadow -rotate-90">
+                                  نیمه راست (Right Segment)
+                                </span>
+                              </div>
+                            )}
+
+                            {/* Overlay 6: Custom interactive bounding box coordinates */}
+                            {ocrRoiPreset === "custom" && (
+                              <div 
+                                className="absolute border-2 border-rose-500 border-dashed bg-rose-500/15 animate-pulse transition-all duration-155 pointer-events-none shadow-lg"
+                                style={{
+                                  left: `${ocrCustomCoords.xMin}%`,
+                                  top: `${ocrCustomCoords.yMin}%`,
+                                  width: `${ocrCustomCoords.xMax - ocrCustomCoords.xMin}%`,
+                                  height: `${ocrCustomCoords.yMax - ocrCustomCoords.yMin}%`
+                                }}
+                              >
+                                <span className="absolute -top-5 right-0 bg-rose-600 text-white text-[9px] font-black px-1.5 py-0.5 rounded whitespace-nowrap shadow-sm">
+                                  منطقه دلخواه ({ocrCustomCoords.xMin}% - {ocrCustomCoords.xMax}%)
+                                </span>
+                              </div>
+                            )}
+
+                            {/* Guide instructions */}
+                            <div className="absolute bottom-1.5 left-2 bg-slate-900/80 text-[8px] text-slate-300 px-2 py-0.5 rounded pointer-events-none font-bold">
+                              جهت تعیین سریع گوشه‌ها روی عکس کلیک کنید
+                            </div>
+                          </div>
+
+                          {/* Presets Button grid */}
+                          <div className="grid grid-cols-3 gap-1.5 mt-2">
+                            {[
+                              { id: "full", label: "کل پهنه" },
+                              { id: "heading", label: "سربرگ" },
+                              { id: "footer_table", label: "مستندات پائینی" },
+                              { id: "left_pane", label: "سمت چپ" },
+                              { id: "right_pane", label: "سمت راست" },
+                              { id: "custom", label: "انتخاب دلخواه (ROI) 📐" }
+                            ].map((preset) => (
+                              <button
+                                key={preset.id}
+                                onClick={() => {
+                                  setOcrRoiPreset(preset.id as any);
+                                  addSystemLog(`تنظیم محدوده ممیزی با پیش‌فرض: ${preset.label}`);
+                                }}
+                                className={`px-2 py-1 border text-[10px] font-black rounded-lg transition-all ${
+                                  ocrRoiPreset === preset.id
+                                    ? "bg-indigo-600 border-indigo-700 text-white font-bold shadow-xs"
+                                    : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-950"
+                                }`}
+                              >
+                                {preset.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* Custom Fine Tuner Range Sliders */}
+                        {ocrRoiPreset === "custom" && (
+                          <div className="bg-slate-50 rounded-xl p-3 border border-slate-200 text-[10px] space-y-2">
+                            <div className="flex items-center gap-1 text-slate-700 font-extrabold mb-1">
+                              <Crop className="h-3.5 w-3.5 text-rose-500" />
+                              <span>تنظیمات میلی‌متری مختصات کادربندی (تفکیک پیکسل):</span>
+                            </div>
+                            
+                            <div className="grid grid-cols-2 gap-2">
+                              <div>
+                                <div className="flex justify-between font-mono text-slate-400 text-[9px]">
+                                  <span>شروع افقی (X-Min):</span>
+                                  <span>{ocrCustomCoords.xMin}%</span>
+                                </div>
+                                <input 
+                                  type="range" 
+                                  min="0" 
+                                  max={ocrCustomCoords.xMax - 5}
+                                  value={ocrCustomCoords.xMin}
+                                  onChange={(e) => setOcrCustomCoords(prev => ({ ...prev, xMin: parseInt(e.target.value) }))}
+                                  className="w-full accent-rose-600 h-1 bg-slate-200 rounded-lg cursor-pointer"
+                                />
+                              </div>
+
+                              <div>
+                                <div className="flex justify-between font-mono text-slate-400 text-[9px]">
+                                  <span>پایان افقی (X-Max):</span>
+                                  <span>{ocrCustomCoords.xMax}%</span>
+                                </div>
+                                <input 
+                                  type="range" 
+                                  min={ocrCustomCoords.xMin + 5} 
+                                  max="100" 
+                                  value={ocrCustomCoords.xMax}
+                                  onChange={(e) => setOcrCustomCoords(prev => ({ ...prev, xMax: parseInt(e.target.value) }))}
+                                  className="w-full accent-rose-600 h-1 bg-slate-200 rounded-lg cursor-pointer"
+                                />
+                              </div>
+
+                              <div>
+                                <div className="flex justify-between font-mono text-slate-400 text-[9px]">
+                                  <span>شروع عمودی (Y-Min):</span>
+                                  <span>{ocrCustomCoords.yMin}%</span>
+                                </div>
+                                <input 
+                                  type="range" 
+                                  min="0" 
+                                  max={ocrCustomCoords.yMax - 5}
+                                  value={ocrCustomCoords.yMin}
+                                  onChange={(e) => setOcrCustomCoords(prev => ({ ...prev, yMin: parseInt(e.target.value) }))}
+                                  className="w-full accent-rose-600 h-1 bg-slate-200 rounded-lg cursor-pointer"
+                                />
+                              </div>
+
+                              <div>
+                                <div className="flex justify-between font-mono text-slate-400 text-[9px]">
+                                  <span>پایان عمودی (Y-Max):</span>
+                                  <span>{ocrCustomCoords.yMax}%</span>
+                                </div>
+                                <input 
+                                  type="range" 
+                                  min={ocrCustomCoords.yMin + 5} 
+                                  max="100" 
+                                  value={ocrCustomCoords.yMax}
+                                  onChange={(e) => setOcrCustomCoords(prev => ({ ...prev, yMax: parseInt(e.target.value) }))}
+                                  className="w-full accent-rose-600 h-1 bg-slate-200 rounded-lg cursor-pointer"
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Model-specific recognition model category */}
+                        <div>
+                          <label className="text-[10px] font-extrabold text-slate-500 block mb-1.5 flex items-center gap-1">
+                            <Sliders className="h-3 w-3 text-indigo-500" />
+                            <span>قدم ۲: بهینه‌ساز موتور هوش مصنوعی OCR (مدل‌های چاپی/دست‌نویس نقشه):</span>
+                          </label>
+
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {[
+                              { id: "general", title: "عمومی عمران", desc: "مدل ترکیبی زبانی" },
+                              { id: "technical_diagram", title: "نقشه کشی صنعتی", desc: "فوق‌سریع برای علائم و متون CAD" },
+                              { id: "printed", title: "اسناد تایپی و فاکتور", desc: "آرایش دقیق ستون‌ها و ارقام" },
+                              { id: "handwritten", title: "یادداشت‌های دست‌نویس", desc: "طراحی بهینه خطوط اریب کارگاهی" }
+                            ].map((modelOpt) => (
+                              <button
+                                key={modelOpt.id}
+                                onClick={() => {
+                                  setOcrModelType(modelOpt.id as any);
+                                  addSystemLog(`تغییر مدل نویسه‌خوان به: ${modelOpt.title}`);
+                                }}
+                                className={`p-2 border text-right rounded-lg transition-all ${
+                                  ocrModelType === modelOpt.id
+                                    ? "bg-indigo-50/70 border-indigo-600 text-indigo-900 shadow-3xs"
+                                    : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
+                                }`}
+                              >
+                                <div className="text-[10px] font-black">{modelOpt.title}</div>
+                                <div className="text-[8px] text-slate-400 font-bold">{modelOpt.desc}</div>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* Action buttons to trigger OCR manually */}
+                        <div className="pt-2">
+                          <button
+                            onClick={() => executeOcrExtraction(ocrImage)}
+                            disabled={isProcessingOcr}
+                            className={`w-full py-2 rounded-lg text-xs font-black transition-all flex items-center justify-center gap-1.5 shadow ${
+                              isProcessingOcr 
+                                ? "bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed" 
+                                : "bg-gradient-to-r from-indigo-610 to-brand-primary hover:from-indigo-700 hover:to-indigo-900 text-white cursor-pointer active:scale-98"
+                            }`}
+                          >
+                            <RefreshCw className={`h-3.5 w-3.5 ${isProcessingOcr ? 'animate-spin' : ''}`} />
+                            {isProcessingOcr ? "در حال بازخوانی منطقه انتخابی..." : "بروزرسانی و استخراج دقیق متن انتخابی"}
+                          </button>
+                        </div>
+
+                      </div>
+                    )}
+
+                    {/* OCR Results and actions */}
+                    {isProcessingOcr ? (
+                      <div className="text-center py-5 bg-gradient-to-r from-slate-50 to-indigo-50/10 rounded-xl border border-dashed border-indigo-200 animate-pulse text-xs font-bold text-indigo-900 flex flex-col items-center justify-center gap-2">
+                        <div className="flex items-center gap-1">
+                          <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-bounce duration-300" />
+                          <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-bounce delay-75 duration-300" />
+                          <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-bounce delay-150 duration-300" />
+                        </div>
+                        <span>موتور هوشمند کایسون در حال رمزگشایی بصری پیکسل‌ها...</span>
+                      </div>
+                    ) : (
+                      ocrExtractedText && (
+                        <div className="flex flex-col gap-2 mt-2 bg-indigo-950/5 p-3 rounded-xl border border-indigo-100">
+                          <div className="flex items-center justify-between">
+                            <label className="text-[10px] font-black text-slate-700">داده‌های متنی استخراج شده از تصویر فریم:</label>
+                            <span className="font-mono text-[9px] text-slate-400">انتقال مجاز به هوش مصنوعی</span>
+                          </div>
+                          
+                          <textarea 
+                            className="w-full h-36 p-2.5 bg-slate-900 text-teal-400 font-mono text-[11px] rounded leading-relaxed border border-slate-800 shadow-inner focus:outline-none"
+                            value={ocrExtractedText}
+                            onChange={(e) => setOcrExtractedText(e.target.value)}
+                          />
+
+                          <div className="flex gap-2 justify-end pt-1">
+                            <button
+                              onClick={() => {
+                                setSourceText(ocrExtractedText);
+                                addSystemLog("متن تفکیکی فریم OCR در باکس ورودی مترجم کایسون بارگذاری شد.");
+                              }}
+                              className="bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-black px-3 py-1.5 rounded-lg hover:shadow-xs transition-transform active:scale-95 cursor-pointer"
+                            >
+                              ارسال به جعبه مترجم کایسون
+                            </button>
+                            <button
+                              onClick={() => {
+                                setOcrImage(null);
+                                setOcrExtractedText("");
+                                setOcrImageName("");
+                                addSystemLog("تصویر و اطلاعات موقت تالار نویسه‌خوان پاکسازی شد.");
+                              }}
+                              className="text-[10px] text-slate-400 hover:text-slate-600 hover:underline cursor-pointer px-2"
+                            >
+                              انصراف و پاک کردن
+                            </button>
+                          </div>
+                        </div>
+                      )
+                    )}
+                  </div>
+                </div>
+
+                {/* Live Activity Stream logs */}
+                <div className="bg-white rounded-2xl shadow-md border border-slate-100 p-5 flex-1 flex flex-col min-h-80">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-3">
+                    <span className="flex items-center gap-2">
+                      <Server className="h-4.5 w-4.5 text-slate-500" />
+                      <h3 className="text-xs font-bold text-slate-800">حسابرسی سرور و ترافیک (AD Logs)</h3>
+                    </span>
+                    <span className="text-[9px] bg-slate-100 px-2 py-0.5 rounded text-slate-500 font-mono font-bold uppercase">
+                      پورت ۳۰۰۰
+                    </span>
+                  </div>
+
+                  <div className="flex-1 overflow-y-auto font-mono text-[10px] text-slate-500 flex flex-col gap-2 pr-1">
+                    {systemLogs.map((log, idx) => (
+                      <div key={idx} className="p-1.5 bg-slate-50 rounded border-r-2 border-slate-300 hover:bg-slate-100 transition-colors">
+                        {log}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+              </div>
+            </div>
+          )}
+
+          {/* TAB 2: GLOSSARY / INTELLIGENT DICTIONARY */}
+          {activeTab === "glossary" && (
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+              
+              {/* Add New Dictionary Term (RBAC protected) */}
+              <div className="bg-white rounded-2xl shadow-md border border-slate-100 p-5 h-fit">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
+                  <div className="flex items-center gap-2">
+                    <Database className="h-5 w-5 text-brand-primary" />
+                    <h3 className="text-sm font-bold text-slate-800">ثبت اصطلاحات فنی مصوب جدید</h3>
+                  </div>
+                  {currentUser.role !== 'Admin' && currentUser.role !== 'Translator' && (
+                    <span className="bg-red-50 text-red-600 px-2 py-0.5 rounded text-[10px] font-bold flex items-center gap-1 border border-red-200">
+                      <Lock className="h-3 w-3" /> فقط مترجم/مدیر
+                    </span>
+                  )}
+                </div>
+
+                {glossarySuccessMsg && (
+                  <div className="p-3 bg-emerald-50 text-emerald-800 rounded-lg border border-emerald-200 text-xs font-bold mb-4">
+                    {glossarySuccessMsg}
+                  </div>
+                )}
+
+                {glossaryErrorMsg && (
+                  <div className="p-3 bg-red-50 text-red-800 rounded-lg border border-red-200 text-xs font-semibold mb-4">
+                    {glossaryErrorMsg}
+                  </div>
+                )}
+
+                <form onSubmit={handleAddTerm} className="space-y-4 text-xs font-semibold text-slate-600">
+                  <div>
+                    <label className="block mb-1">واژه تخصصی فارسی (مبنا):</label>
+                    <input 
+                      type="text" 
+                      placeholder="مانند: بتن خودتراکم تازه" 
+                      value={newTerm.term} 
+                      onChange={(e) => setNewTerm({...newTerm, term: e.target.value})}
+                      className="w-full text-xs font-medium p-2.5 rounded-lg border border-slate-200 bg-slate-50 focus:outline-none focus:ring-1 focus:ring-brand-primary focus:bg-white"
+                      disabled={currentUser.role !== 'Admin' && currentUser.role !== 'Translator'}
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block mb-1">معادل انگلیسی:</label>
+                      <input 
+                        type="text" 
+                        placeholder="Self-Compacting Concrete" 
+                        value={newTerm.equivalentEn} 
+                        onChange={(e) => setNewTerm({...newTerm, equivalentEn: e.target.value})}
+                        className="w-full text-xs font-medium p-2.5 rounded-lg border border-slate-200 bg-slate-50 focus:outline-none focus:ring-1 focus:ring-brand-primary focus:bg-white text-left"
+                        dir="ltr"
+                        disabled={currentUser.role !== 'Admin' && currentUser.role !== 'Translator'}
+                      />
+                    </div>
+                    <div>
+                      <label className="block mb-1">معادل روسی (اختیاری):</label>
+                      <input 
+                        type="text" 
+                        placeholder="Самоуплотняющийся бетон" 
+                        value={newTerm.equivalentRu} 
+                        onChange={(e) => setNewTerm({...newTerm, equivalentRu: e.target.value})}
+                        className="w-full text-xs font-medium p-2.5 rounded-lg border border-slate-200 bg-slate-50 focus:outline-none focus:ring-1 focus:ring-brand-primary focus:bg-white text-left"
+                        dir="ltr"
+                        disabled={currentUser.role !== 'Admin' && currentUser.role !== 'Translator'}
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block mb-1">تعریف مصوب فنی (فارسی):</label>
+                    <textarea 
+                      placeholder="ابعاد، مراجع استفاده و استانداردهای مصوب شرکت کایسون در آزمایشگاه فنی..." 
+                      value={newTerm.definitionFa} 
+                      onChange={(e) => setNewTerm({...newTerm, definitionFa: e.target.value})}
+                      className="w-full p-2.5 rounded-lg border border-slate-200 bg-slate-50 focus:outline-none focus:ring-1 focus:ring-brand-primary focus:bg-white h-20"
+                      disabled={currentUser.role !== 'Admin' && currentUser.role !== 'Translator'}
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block mb-1">دپارتمان مربوطه:</label>
+                      <select 
+                        className="w-full p-2 border border-slate-200 rounded bg-slate-50 focus:outline-none"
+                        value={newTerm.category}
+                        onChange={(e) => setNewTerm({...newTerm, category: e.target.value})}
+                        disabled={currentUser.role !== 'Admin' && currentUser.role !== 'Translator'}
+                      >
+                        <option value="">انتخاب دسته</option>
+                        <option value="سازه">سازه و بتن</option>
+                        <option value="ژئوتکنیک">ژئوتکنیک و تونل</option>
+                        <option value="سیویل">سیویل و تاسیسات</option>
+                        <option value="ماشین‌آلات">ماشین آلات سنگین</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block mb-1">پروژه ارشد:</label>
+                      <input 
+                        type="text" 
+                        placeholder="مترو تهران / سد هراز" 
+                        value={newTerm.project} 
+                        onChange={(e) => setNewTerm({...newTerm, project: e.target.value})}
+                        className="w-full p-2 border border-slate-200 rounded bg-slate-50 focus:outline-none"
+                        disabled={currentUser.role !== 'Admin' && currentUser.role !== 'Translator'}
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block mb-1">تگ‌ها (با کاما جدا شوند):</label>
+                    <input 
+                      type="text" 
+                      placeholder="سدسازی, خاکبرداری, تست مقاومت" 
+                      value={newTerm.tags} 
+                      onChange={(e) => setNewTerm({...newTerm, tags: e.target.value})}
+                      className="w-full p-2.5 border border-slate-200 rounded-lg bg-slate-50 focus:outline-none"
+                      disabled={currentUser.role !== 'Admin' && currentUser.role !== 'Translator'}
+                    />
+                  </div>
+
+                  <button 
+                    type="submit"
+                    disabled={currentUser.role !== 'Admin' && currentUser.role !== 'Translator'}
+                    className={`w-full py-3 rounded-xl font-bold text-white shadow transition-all flex items-center justify-center gap-2 ${
+                      currentUser.role !== 'Admin' && currentUser.role !== 'Translator'
+                        ? "bg-slate-300 cursor-not-allowed"
+                        : "bg-brand-primary hover:bg-brand-primary/90 hover:shadow-md"
+                    }`}
+                  >
+                    <Plus className="h-4 w-4" /> ثبت اصطلاح در دیتابیس مرکزی
+                  </button>
+                </form>
+              </div>
+
+              {/* Glossary List Browser columns */}
+              <div className="bg-white rounded-2xl shadow-md border border-slate-100 p-5 lg:col-span-2">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between pb-4 border-b border-slate-100 gap-4 mb-4">
+                  <div className="flex items-center gap-2">
+                    <BookOpen className="h-5 w-5 text-brand-primary" />
+                    <h3 className="text-sm font-bold text-slate-800 text-right">
+                      جستجو و یکپارچه‌سازی اصطلاحات تخصصی ({glossary.length} اصطلاح فعال)
+                    </h3>
+                  </div>
+
+                  {/* Export buttons */}
+                  <div className="flex items-center gap-2">
+                    <button 
+                      onClick={handleExportGlossary}
+                      className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-lg border border-slate-200"
+                    >
+                      <Download className="h-3.5 w-3.5" /> خروجی اکسل/CSV
+                    </button>
+                    <button 
+                      onClick={() => alert("شبیه‌ساز بارگذاری مجدد اکسل: به دلیل الزامات تصدیق‌ امنیتی، فایل ابتدا فیلتر می‌شود.")}
+                      className="flex items-center gap-1.5 px-3 py-1.5 bg-brand-primary/10 hover:bg-brand-primary/20 text-brand-primary text-xs font-bold rounded-lg"
+                    >
+                      <Upload className="h-3.5 w-3.5" /> بارگذاری گروهی واژه
+                    </button>
+                  </div>
+                </div>
+
+                {/* Sub search input */}
+                <div className="relative mb-4">
+                  <span className="absolute inset-y-0 right-3 flex items-center pl-3">
+                    <Search className="h-4 w-4 text-slate-400" />
+                  </span>
+                  <input
+                    type="text"
+                    placeholder="جستجو در سر‌واژه‌ها، معادل‌های انگلیسی یا روسی، تگ‌های عمران..."
+                    className="w-full pr-10 pl-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:outline-none focus:bg-white focus:ring-1 focus:ring-brand-primary"
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                  />
+                </div>
+
+                {/* Terms layout list container */}
+                <div className="flex flex-col gap-3 max-h-[500px] overflow-y-auto pr-1">
+                  {glossary
+                    .filter(item => 
+                      item.term.includes(searchTerm) || 
+                      item.equivalentEn.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                      (item.equivalentRu && item.equivalentRu.toLowerCase().includes(searchTerm.toLowerCase()))
+                    )
+                    .map((item) => (
+                      <div key={item.id} className="border border-slate-100 bg-slate-50 hover:bg-white rounded-xl p-4 transition-all hover:shadow-sm grid grid-cols-1 md:grid-cols-4 gap-4 items-start">
+                        
+                        <div className="md:col-span-3 space-y-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-sm font-bold text-slate-900 border-l border-slate-200 pl-2">
+                              {item.term}
+                            </span>
+                            <span className="text-xs text-brand-primary font-bold font-mono pl-2" dir="ltr">
+                              {item.equivalentEn}
+                            </span>
+                            {item.equivalentRu && (
+                              <span className="text-[11px] text-slate-500 font-mono" dir="ltr">
+                                {item.equivalentRu}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[11px] text-slate-500 font-medium">
+                            {item.definitionFa && (
+                              <div className="bg-white/80 p-1.5 rounded border border-slate-100">
+                                <strong className="text-slate-800">تعریف فارسی: </strong>{item.definitionFa}
+                              </div>
+                            )}
+                            {item.definitionEn && (
+                              <div className="bg-white/80 p-1.5 rounded border border-slate-100" dir="ltr">
+                                <strong className="text-slate-800">English def: </strong>{item.definitionEn}
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Attribute tags */}
+                          <div className="flex flex-wrap gap-1.5 items-center mt-1">
+                            <span className="text-[10px] bg-brand-primary/10 text-brand-primary font-bold px-2 py-0.5 rounded-full flex items-center gap-1">
+                              <Tag className="h-2.5 w-2.5" /> {item.category || "عمران"}
+                            </span>
+                            {item.project && (
+                              <span className="text-[10px] bg-amber-50 text-amber-700 border border-amber-200 font-semibold px-2 py-0.5 rounded-full">
+                                پروژه: {item.project}
+                              </span>
+                            )}
+                            {item.tags.map((tag, idx) => (
+                              <span key={idx} className="text-[10px] bg-slate-200 text-slate-600 px-1.5 py-0.5 rounded">
+                                #{tag}
+                              </span>
+                            ))}
+                          </div>
+
+                        </div>
+
+                        {/* Audit and Actions column */}
+                        <div className="text-[10px] text-slate-400 bg-white border border-slate-200 rounded-lg p-2 md:h-full flex flex-col justify-between items-end gap-2 pr-2.5">
+                          <div className="space-y-1 text-left w-full">
+                            <div>نویسنده: <strong className="text-slate-600">{item.author}</strong></div>
+                            <div>نسخه: <span className="bg-slate-100 px-1.5 text-slate-700 rounded font-bold">V{item.version}</span></div>
+                            <div>ثبت تاریخ: <span className="font-mono">{item.lastModified}</span></div>
+                          </div>
+
+                          {/* Delete capability inside RBAC check */}
+                          {(currentUser.role === 'Admin' || currentUser.role === 'Translator') && (
+                            <button
+                              onClick={() => handleDeleteTerm(item.id)}
+                              className="text-red-500 hover:text-red-700 hover:bg-red-50 p-1.5 rounded flex items-center gap-1 border border-red-100 mt-2 font-bold focus:outline-none w-full justify-center transition-colors"
+                              title="حذف دائمی از واژه‌نامه"
+                            >
+                              <Trash2 className="h-3 w-3" /> حذف اصطلاح
+                            </button>
+                          )}
+                        </div>
+
+                      </div>
+                    ))}
+                </div>
+
+              </div>
+
+            </div>
+          )}
+
+          {/* TAB 3: SYSTEM AUDIT & ANALYTICS */}
+          {activeTab === "analytics" && (
+            <div className="space-y-6">
+              
+              {/* Stats Counter bento row */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                
+                <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-sm flex items-center gap-4">
+                  <div className="p-3 bg-teal-500 text-white rounded-lg shadow-inner">
+                    <Languages className="h-6 w-6" />
+                  </div>
+                  <div>
+                    <h4 className="text-[10px] uppercase font-mono tracking-wider text-slate-400 font-bold">کل ترجمه شده (از زمان استقرار)</h4>
+                    <div className="text-2xl font-black text-slate-800 font-mono mt-1">
+                      {analytics ? analytics.totalTranslations : "۱,۴۳۵"}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-sm flex items-center gap-4">
+                  <div className="p-3 bg-amber-500 text-white rounded-lg shadow-inner">
+                    <Users className="h-6 w-6" />
+                  </div>
+                  <div>
+                    <h4 className="text-[10px] uppercase font-mono tracking-wider text-slate-400 font-bold">کاربران فعال بخش عمران (AD)</h4>
+                    <div className="text-2xl font-black text-slate-800 font-mono mt-1">
+                      {analytics ? analytics.activeUsers : "۱۹"}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-sm flex items-center gap-4">
+                  <div className="p-3 bg-emerald-500 text-white rounded-lg shadow-inner">
+                    <Activity className="h-6 w-6" />
+                  </div>
+                  <div>
+                    <h4 className="text-[10px] uppercase font-mono tracking-wider text-slate-400 font-bold">میانگین تاخیر نهایی موتور ترجمه</h4>
+                    <div className="text-2xl font-black text-slate-800 font-mono mt-1">
+                      {analytics ? `${analytics.averageResponseTime} ms` : "940 ms"}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-sm flex items-center gap-4">
+                  <div className="p-3 bg-indigo-500 text-white rounded-lg shadow-inner">
+                    <HardDrive className="h-6 w-6" />
+                  </div>
+                  <div>
+                    <h4 className="text-[10px] uppercase font-mono tracking-wider text-slate-400 font-bold">حجم کاراکترهای ترجمه عمران</h4>
+                    <div className="text-xl font-black text-slate-800 font-mono mt-1">
+                      {analytics ? `${(analytics.totalCharacters / 1000).toFixed(1)}k` : "721.5k"}
+                    </div>
+                  </div>
+                </div>
+
+              </div>
+
+              {/* Graphic charts reports */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                
+                {/* Chart 1: Volume of weekly activity */}
+                <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-sm">
+                  <h3 className="text-xs font-bold text-slate-700 mb-4 text-right flex items-center gap-1.5">
+                    <Activity className="h-4.5 w-4.5 text-slate-500" />
+                    حجم بارگذاری مکانیزه ترجمه روزانه (خرداد ۱۴۰۵)
+                  </h3>
+                  <div className="h-64 text-slate-700">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <AreaChart
+                        data={analytics ? analytics.volumeTimeline : [
+                          { date: "خرداد ۱۱", count: 42 },
+                          { date: "خرداد ۱۲", count: 56 },
+                          { date: "خرداد ۱۳", count: 71 },
+                          { date: "خرداد ۱۴", count: 92 },
+                          { date: "خرداد ۱۵", count: 48 },
+                          { date: "خرداد ۱۶", count: 85 },
+                          { date: "خرداد ۱۷", count: 98 }
+                        ]}
+                        margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
+                      >
+                        <defs>
+                          <linearGradient id="colorCount" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="5%" stopColor="#006D77" stopOpacity={0.8}/>
+                            <stop offset="95%" stopColor="#006D77" stopOpacity={0}/>
+                          </linearGradient>
+                        </defs>
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                        <XAxis dataKey="date" tickLine={false} style={{ fontSize: 9 }} />
+                        <YAxis tickLine={false} style={{ fontSize: 9 }} />
+                        <Tooltip contentStyle={{ direction: 'rtl', fontSize: 11 }} />
+                        <Area type="monotone" dataKey="count" stroke="#006D77" strokeWidth={2.5} fillOpacity={1} fill="url(#colorCount)" />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+
+                {/* Chart 2: Database Server Resource load */}
+                <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-sm">
+                  <h3 className="text-xs font-bold text-slate-700 mb-4 text-right flex items-center gap-1.5">
+                    <Server className="h-4.5 w-4.5 text-slate-500" />
+                    تله‌متری فشار پردازنده مرکزی Windows Server 2022
+                  </h3>
+                  <div className="h-64">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <AreaChart
+                        data={analytics ? analytics.systemLoad : [
+                          { time: "08:00", cpu: 22, memory: 45 },
+                          { time: "10:00", cpu: 54, memory: 52 },
+                          { time: "12:00", cpu: 65, memory: 58 },
+                          { time: "14:00", cpu: 48, memory: 55 },
+                          { time: "16:00", cpu: 32, memory: 49 },
+                          { time: "18:00", cpu: 15, memory: 43 }
+                        ]}
+                        margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
+                      >
+                        <defs>
+                          <linearGradient id="colorCpu" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="5%" stopColor="#E29578" stopOpacity={0.8}/>
+                            <stop offset="95%" stopColor="#E29578" stopOpacity={0}/>
+                          </linearGradient>
+                        </defs>
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                        <XAxis dataKey="time" tickLine={false} style={{ fontSize: 9 }} />
+                        <YAxis tickLine={false} style={{ fontSize: 9 }} />
+                        <Tooltip contentStyle={{ direction: 'rtl', fontSize: 11 }} />
+                        <Area type="monotone" dataKey="cpu" name="مصرف CPU" stroke="#E29578" fillOpacity={1} fill="url(#colorCpu)" />
+                        <Area type="monotone" dataKey="memory" name="فضای رم" stroke="#83C5BE" fill="none" />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+
+                {/* Chart 3: Language Pair pie distribution */}
+                <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-sm">
+                  <h3 className="text-xs font-bold text-slate-700 mb-4 text-right">فراوانی زبان‌های مبدا و مقصد پروژه</h3>
+                  <div className="h-60 flex items-center justify-center">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie
+                          data={[
+                            { name: "فارسی ↔ انگلیسی", value: 65 },
+                            { name: "فارسی ↔ روسی", value: 20 },
+                            { name: "انگلیسی ↔ روسی", value: 15 }
+                          ]}
+                          cx="50%"
+                          cy="50%"
+                          innerRadius={60}
+                          outerRadius={80}
+                          fill="#8884d8"
+                          paddingAngle={5}
+                          dataKey="value"
+                        >
+                          <Cell fill="#006D77" />
+                          <Cell fill="#E29578" />
+                          <Cell fill="#83C5BE" />
+                        </Pie>
+                        <Tooltip />
+                        <Legend wrapperStyle={{ fontSize: 11 }} />
+                      </PieChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+
+                {/* Chart 4: Engine load bar */}
+                <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-sm">
+                  <h3 className="text-xs font-bold text-slate-700 mb-4 text-right">مقدار مصرف مدل‌های ترجمه (تراکنش‌های موفق)</h3>
+                  <div className="h-60">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart
+                        data={analytics ? analytics.engineUsage : [
+                          { name: "NLLB-200", count: 420 },
+                          { name: "MarianMT", count: 210 },
+                          { name: "SeamlessM4T", count: 380 },
+                          { name: "GoogleCloud", count: 194 },
+                          { name: "OpenAI", count: 312 }
+                        ]}
+                        margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
+                      >
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                        <XAxis dataKey="name" style={{ fontSize: 9 }} />
+                        <YAxis style={{ fontSize: 9 }} />
+                        <Tooltip />
+                        <Bar dataKey="count" name="کل فراخوانی" fill="#006D77" radius={[4, 4, 0, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+
+              </div>
+
+
+              {/* Quality Score Metrics Breakdown Panel */}
+              <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-sm grid grid-cols-1 lg:grid-cols-2 gap-6">
+                
+                {/* Engine Quality Bar Chart */}
+                <div>
+                  <h3 className="text-xs font-bold text-slate-700 mb-4 text-right flex items-center gap-1.5">
+                    <Star className="h-4.5 w-4.5 text-amber-100 hover:text-amber-500 text-amber-500 fill-amber-500" />
+                    میانگین امتیاز کیفی توزیع‌شده موتورها (۱ تا ۵ ستاره)
+                  </h3>
+                  <div className="h-64">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart
+                        data={analytics?.engineScores || [
+                          { name: "NLLB-200", average: 4.1, votesCount: 100 },
+                          { name: "MarianMT", average: 3.8, votesCount: 100 },
+                          { name: "SeamlessM4T", average: 4.2, votesCount: 100 },
+                          { name: "LibreTranslate", average: 3.1, votesCount: 100 },
+                          { name: "GoogleCloud", average: 4.6, votesCount: 100 },
+                          { name: "OpenAI", average: 4.8, votesCount: 100 },
+                          { name: "DeepL", average: 4.7, votesCount: 100 },
+                          { name: "Azure", average: 4.4, votesCount: 100 }
+                        ]}
+                        margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
+                      >
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                        <XAxis dataKey="name" style={{ fontSize: 9 }} />
+                        <YAxis domain={[0, 5]} style={{ fontSize: 9 }} />
+                        <Tooltip formatter={(value) => [`${value} ستاره`, 'میانگین امتیاز']} />
+                        <Bar dataKey="average" name="میانگین امتیاز" fill="#E29578" radius={[4, 4, 0, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+
+                {/* Engine Quality Star List Display */}
+                <div className="flex flex-col justify-between">
+                  <div>
+                    <h3 className="text-xs font-bold text-slate-700 mb-3 text-right">لیست با کیفیت‌ترین موتورها (بر اساس نظرسنجی زنده)</h3>
+                    <p className="text-[11px] text-slate-500 mb-4 leading-relaxed text-right">
+                      این آمار حاصل ثبت آرا همزمان ادمین‌ها و کارشناسان فنی در بخش مقایسه زنده موتورها است:
+                    </p>
+                    
+                    <div className="space-y-3">
+                      {(analytics?.engineScores || [
+                        { name: "NLLB-200", average: 4.1, votesCount: 100 },
+                        { name: "MarianMT", average: 3.8, votesCount: 100 },
+                        { name: "SeamlessM4T", average: 4.2, votesCount: 100 },
+                        { name: "LibreTranslate", average: 3.1, votesCount: 100 },
+                        { name: "GoogleCloud", average: 4.6, votesCount: 100 },
+                        { name: "OpenAI", average: 4.8, votesCount: 100 },
+                        { name: "DeepL", average: 4.7, votesCount: 105 },
+                        { name: "Azure", average: 4.4, votesCount: 100 }
+                      ])
+                      .sort((a, b) => b.average - a.average)
+                      .slice(0, 5) // Show top 5 engines by quality score
+                      .map((item, idx) => (
+                        <div key={item.name} className="flex justify-between items-center p-2.5 rounded-xl bg-slate-50 border border-slate-100 shadow-inner">
+                          <div className="flex items-center gap-2 text-right">
+                            <span className="text-xs font-black text-slate-400 font-mono w-4">#{idx + 1}</span>
+                            <span className="text-xs font-bold text-slate-800">{engines.find(e => e.id === item.name)?.name || item.name}</span>
+                          </div>
+                          
+                          <div className="flex items-center gap-3">
+                            <span className="text-[10px] text-slate-400 font-mono">({item.votesCount} رای)</span>
+                            <div className="flex items-center gap-0.5">
+                              {[1, 2, 3, 4, 5].map((star) => (
+                                <Star 
+                                  key={star} 
+                                  className={`h-3 w-3 ${
+                                    star <= Math.round(item.average) 
+                                      ? 'text-amber-500 fill-amber-500' 
+                                      : 'text-slate-200'
+                                  }`} 
+                                />
+                              ))}
+                            </div>
+                            <span className="text-xs font-black text-slate-800 font-mono bg-white border border-slate-200 px-1.5 py-0.5 rounded shadow-sm">
+                              {item.average.toFixed(1)}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="bg-amber-50/50 border border-amber-200/50 rounded-xl p-3 text-[11px] text-amber-800 leading-relaxed text-right font-medium mt-4">
+                    حسگرهای کیفی نشان‌دهنده دقت بالای موتورهای مبتنی بر LLM (مانند OpenAI) با میانگین امتیاز ۴.۸ در تحلیل مفاهیم پیچیده ژئوتکنیکی کایسون نسبت به موتورهای آفلاین است.
+                  </div>
+                </div>
+
+              </div>
+
+              {/* Engine Dynamic Priorities Toggle Panel (Admin Only) */}
+              <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-sm">
+                <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
+                  <div className="flex items-center gap-2">
+                    <Layers className="h-4.5 w-4.5 text-brand-primary" />
+                    <h3 className="text-sm font-bold text-slate-800">الویت‌بندی و تنظیم پویای موتورهای ترجمه مرکزی</h3>
+                  </div>
+                  {currentUser.role !== 'Admin' && (
+                    <span className="text-[10px] text-amber-600 bg-amber-50 rounded px-2 py-0.5 border border-amber-200 font-bold flex items-center gap-1">
+                      <Lock className="h-3 w-3" /> فقط دسترسی ادمین ارشد
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-slate-500 mb-4 leading-relaxed">
+                  ترجمه ترکیبی کایسون با الویت‌بندی به این موتورها واگذار می‌شود. مدیر ارشد شبکه قادر است پویایی و الویت آنها را تغییر دهد:
+                </p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  {engines.map((eng) => (
+                    <div key={eng.id} className="border border-slate-100 bg-slate-50 rounded-xl p-4 flex flex-col justify-between gap-3 shadow-inner">
+                      <div className="flex justify-between items-start">
+                        <div>
+                          <div className="text-xs font-bold text-slate-800">{eng.name}</div>
+                          <span className={`text-[9px] px-1.5 py-0.1 rounded font-bold uppercase mt-1 inline-block ${
+                            eng.category === 'open-source' ? 'bg-sky-50 text-sky-700' : 'bg-purple-50 text-purple-700'
+                          }`}>
+                            {eng.category === 'open-source' ? "منبع‌باز (داخلی)" : "تجاری (External)"}
+                          </span>
+                        </div>
+                        
+                        <div className={`h-2.5 w-2.5 rounded-full ${eng.enabled ? 'bg-emerald-500 animate-pulse' : 'bg-slate-300'}`} />
+                      </div>
+
+                      <div className="flex justify-between items-center text-[10px] pt-2 border-t border-slate-150">
+                        <span>ترجیح الویت: <strong className="font-mono">#{eng.priority}</strong></span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (currentUser.role !== 'Admin') {
+                              alert("تنها ادمین ارشد مجاز به خاموش و روشن کردن موتورهای ترجمه است.");
+                              return;
+                            }
+                            toggleEngineState(eng.id);
+                          }}
+                          className={`px-3 py-1 rounded font-bold text-[10px] transition-all focus:outline-none ${
+                            eng.enabled 
+                              ? "bg-red-50 text-red-600 hover:bg-red-100" 
+                              : "bg-emerald-50 text-emerald-600 hover:bg-emerald-100"
+                          }`}
+                        >
+                          {eng.enabled ? "خاتمه خدمت" : "فعال‌سازی مجدد"}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+            </div>
+          )}
+
+          {/* TAB 4: SYSTEM DELIVERABLES & TECHNICAL SPECIFICATION */}
+          {activeTab === "docs" && (
+            <div className="bg-white rounded-2xl shadow-md border border-slate-100 p-4 sm:p-6 grid grid-cols-1 md:grid-cols-12 gap-6">
+              
+              {/* Left sidebar directory navigation of Deliverables */}
+              <div className="md:col-span-4 lg:col-span-3 border-l border-slate-150 pl-4 space-y-1.5">
+                <div className="text-xs font-bold text-slate-400 uppercase tracking-wider pb-2 mb-2 border-b border-slate-100">
+                  فهرست مدارک و دستورالعمل‌ها
+                </div>
+                {technicalSpecs.map((spec) => (
+                  <button
+                    key={spec.id}
+                    onClick={() => setActiveDocSection(spec.id)}
+                    className={`w-full text-right px-3 py-2.5 rounded-lg text-xs font-bold transition-all flex items-center justify-between group ${
+                      activeDocSection === spec.id 
+                        ? "bg-brand-primary text-white" 
+                        : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                    }`}
+                  >
+                    <span className="truncate">{spec.titleFa}</span>
+                    <ChevronRight className={`h-3 w-3 ${activeDocSection === spec.id ? 'text-white' : 'text-slate-400 group-hover:text-slate-600'}`} />
+                  </button>
+                ))}
+
+                <div className="pt-4 mt-4 border-t border-slate-100">
+                  <div className="bg-brand-light border border-teal-200 rounded-lg p-3 text-[10px] text-brand-primary leading-relaxed font-semibold">
+                    کلیه ۱۳ مدرک فنی و پیوست‌های استقرار طبق دستورالعمل تاییدیه امنیت اطلاعات کایسون امضا گردیده است.
+                  </div>
+                </div>
+              </div>
+
+              {/* Right document viewer area */}
+              <div className="md:col-span-8 lg:col-span-9 flex flex-col gap-4">
+                
+                {technicalSpecs.filter(spec => spec.id === activeDocSection).map((spec) => (
+                  <div key={spec.id} className="space-y-4">
+                    
+                    {/* Bilingual toggle header */}
+                    <div className="flex justify-between items-center pb-3 border-b border-slate-200">
+                      <div>
+                        <h2 className="text-base font-bold text-slate-800">{spec.titleFa}</h2>
+                        <span className="text-xs text-slate-400 font-mono italic">{spec.titleEn}</span>
+                      </div>
+                      
+                      <button 
+                        onClick={() => {
+                          const dataStr = "data:text/plain;charset=utf-8," + encodeURIComponent(spec.contentFa);
+                          const downloadAnchor = document.createElement('a');
+                          downloadAnchor.setAttribute("href", dataStr);
+                          downloadAnchor.setAttribute("download", `${spec.id}_spec.txt`);
+                          document.body.appendChild(downloadAnchor);
+                          downloadAnchor.click();
+                          downloadAnchor.remove();
+                        }}
+                        className="text-xs text-brand-primary flex items-center gap-1 bg-brand-primary/10 border border-brand-primary/20 px-3 py-1.5 rounded-lg font-bold"
+                      >
+                        <Download className="h-3.5 w-3.5" /> ذخیره نسخه مکتوب
+                      </button>
+                    </div>
+
+                    {/* Farsi content */}
+                    <div className="p-4 bg-slate-900 text-slate-100 rounded-xl border border-slate-800 font-mono text-xs leading-relaxed whitespace-pre-wrap select-text" dir="rtl">
+                      {spec.contentFa}
+                    </div>
+
+                    {/* English translation mirror */}
+                    <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl font-sans text-xs leading-relaxed whitespace-pre-wrap text-slate-700 select-text" dir="ltr">
+                      <div className="text-[10px] uppercase font-bold tracking-wide text-brand-primary mb-2">English Architectural Reference:</div>
+                      {spec.contentEn}
+                    </div>
+
+                  </div>
+                ))}
+
+              </div>
+
+            </div>
+          )}
+
+        </div>
+
+      </main>
+
+      {/* 5. Compact Corporate Footer */}
+      <footer className="bg-slate-200 border-t border-slate-300 mt-12 py-4 text-[10px] text-slate-600 font-sans">
+        <div className="max-w-[1700px] mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row justify-between items-center gap-2">
+          <div>
+            © ۲۰۲۶ شرکت بین‌المللی کایسون • دپارتمان فناوری اطلاعات و ارتباطات | نسخه ۴.۲.۰ پایداری سیستم: ۹۹.۹٪
+          </div>
+          <div className="flex gap-4 font-mono text-[9px] text-slate-500">
+            <span>ویندوز سرور ۲۰۲۲ - متصل (AD Sync)</span>
+            <span>SERVER-ID: EN-TR-PR-01</span>
+          </div>
+        </div>
+      </footer>
+
+    </div>
+  );
+}
