@@ -51,6 +51,7 @@ export interface TranslationRecord {
   user: string;
   symbolsCount: number;
   durationMs: number;
+  project?: string;
 }
 
 export interface FileJob {

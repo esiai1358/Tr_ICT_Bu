@@ -188,7 +188,8 @@ let translationRecords: TranslationRecord[] = [
     department: "دفتر فنی",
     user: "مهدی اسماعیلی",
     symbolsCount: 71,
-    durationMs: 820
+    durationMs: 820,
+    project: "برج مسکونی فرمانیه"
   },
   {
     id: "rec-2",
@@ -202,7 +203,8 @@ let translationRecords: TranslationRecord[] = [
     department: "کارگاه عمران",
     user: "مهدی اسماعیلی",
     symbolsCount: 96,
-    durationMs: 1150
+    durationMs: 1150,
+    project: "خط ۷ مترو تهران"
   },
   {
     id: "rec-3",
@@ -216,7 +218,8 @@ let translationRecords: TranslationRecord[] = [
     department: "فنی مهندسی",
     user: "مهدی اسماعیلی",
     symbolsCount: 57,
-    durationMs: 950
+    durationMs: 950,
+    project: "پروژه مگا مال تهران"
   }
 ];
 
@@ -683,7 +686,7 @@ const fetchGoogleTranslate = async (text: string, sourceLang: string, targetLang
 };
 
 app.post("/api/translate", async (req, res) => {
-  const { text, sourceLang, targetLang, engine, username, category, department } = req.body;
+  const { text, sourceLang, targetLang, engine, username, category, department, project } = req.body;
   const start = Date.now();
 
   if (!text || text.trim() === "") {
@@ -778,6 +781,37 @@ Provide ONLY the final translated text as the response. Do not add any introduct
 
   const durationMs = Date.now() - start;
 
+  let recordProject = "سراسری";
+  if (project) {
+    const matchedProjObj = kaysonProjects.find(p => p.id === project || p.nameFa === project || p.nameEn === project);
+    if (matchedProjObj) {
+      recordProject = matchedProjObj.nameFa;
+    } else {
+      recordProject = project;
+    }
+  } else {
+    // Intelligent heuristic assignment based on text contents
+    const cleanInput = text.toLowerCase().replace(/[\s,.:;!?\/()\]\["'«»\-]+/g, " ");
+    let bestProj = "سراسری";
+    let maxMatches = 0;
+    for (const proj of kaysonProjects) {
+      let matches = 0;
+      proj.keywordsFa.forEach(kw => {
+        if (cleanInput.includes(kw.toLowerCase())) matches++;
+      });
+      proj.keywordsEn.forEach(kw => {
+        if (cleanInput.includes(kw.toLowerCase())) matches++;
+      });
+      if (matches > maxMatches) {
+        maxMatches = matches;
+        bestProj = proj.nameFa;
+      }
+    }
+    if (maxMatches > 0) {
+      recordProject = bestProj;
+    }
+  }
+
   const newRecord: TranslationRecord = {
     id: `rec-${translationRecords.length + 1}-${Math.floor(Math.random() * 1000)}`,
     sourceLang: actualSourceLang,
@@ -790,7 +824,8 @@ Provide ONLY the final translated text as the response. Do not add any introduct
     department: department || "دفتر فنی",
     user: username || "کاربر مهمان",
     symbolsCount: text.length,
-    durationMs
+    durationMs,
+    project: recordProject
   };
 
   translationRecords.unshift(newRecord);
@@ -872,13 +907,14 @@ ${modelInstruction}
 ${roiInstruction}
 Output the final extracted text clearly in Persian or English based on the image's layout. Do not write introductory words like 'Here is the extracted text:'. Just output the extracted text directly.`;
 
-      // Use the standard array format for reliable multi-modal content generation
+      const textPart = {
+        text: promptText,
+      };
+
+      // Use the standard parts format for reliable multi-modal content generation
       const response = await ai.models.generateContent({
         model: "gemini-3.5-flash",
-        contents: [
-          promptText,
-          imagePart
-        ],
+        contents: { parts: [imagePart, textPart] },
         config: {
           temperature: 0.1
         }

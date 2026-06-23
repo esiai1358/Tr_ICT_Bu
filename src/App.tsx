@@ -30,7 +30,8 @@ import {
   Columns,
   Star,
   Crop,
-  Sliders
+  Sliders,
+  Eye
 } from "lucide-react";
 import { 
   ResponsiveContainer, 
@@ -80,6 +81,7 @@ export default function App() {
   
   // Comparison Mode States
   const [isComparisonMode, setIsComparisonMode] = useState(false);
+  const [isHighContrast, setIsHighContrast] = useState(false);
   const [comparisonEngine, setComparisonEngine] = useState<string>("OpenAI");
   const [comparisonTranslatedText, setComparisonTranslatedText] = useState("");
   const [engineOneRating, setEngineOneRating] = useState<number>(0);
@@ -90,6 +92,9 @@ export default function App() {
 
   // Speech to Text States
   const [isDictating, setIsDictating] = useState(false);
+  const [isGlossaryDictating, setIsGlossaryDictating] = useState(false);
+  const [glossarySttFeedback, setGlossarySttFeedback] = useState("");
+  const [glossarySttError, setGlossarySttError] = useState("");
   const [sttLanguage, setSttLanguage] = useState("fa");
   const [sttProgressMessage, setSttProgressMessage] = useState("");
   const [sttFile, setSttFile] = useState<File | null>(null);
@@ -156,6 +161,8 @@ export default function App() {
   // Analytics State
   const [analytics, setAnalytics] = useState<any>(null);
   const [translationHistory, setTranslationHistory] = useState<TranslationRecord[]>([]);
+  const [historyProjectFilter, setHistoryProjectFilter] = useState<string>("all");
+  const [historySearchQuery, setHistorySearchQuery] = useState<string>("");
   const [systemLogs, setSystemLogs] = useState<string[]>([]);
 
   // Smart Project Tagging States
@@ -420,7 +427,8 @@ export default function App() {
         engine: selectedEngine,
         username: currentUser.name,
         category: activeAdmixtureCategory,
-        department: currentUser.department
+        department: currentUser.department,
+        project: selectedProjectStamp || undefined
       };
       const payloadB = {
         text: sourceText,
@@ -429,7 +437,8 @@ export default function App() {
         engine: comparisonEngine,
         username: currentUser.name,
         category: activeAdmixtureCategory,
-        department: currentUser.department
+        department: currentUser.department,
+        project: selectedProjectStamp || undefined
       };
 
       console.log(`[Lifecycle - Translate (A)] [1. Request Initiated]`, {
@@ -539,7 +548,8 @@ export default function App() {
         engine: selectedEngine,
         username: currentUser.name,
         category: activeAdmixtureCategory,
-        department: currentUser.department
+        department: currentUser.department,
+        project: selectedProjectStamp || undefined
       };
 
       console.log(`[Lifecycle - Translate] [1. Request Initiated]`, {
@@ -950,11 +960,73 @@ export default function App() {
     }
   };
 
+  // Glossary/Dictionary Voice Search/STT integration
+  const startGlossaryVoiceSearch = () => {
+    if (isGlossaryDictating) {
+      setIsGlossaryDictating(false);
+      setGlossarySttFeedback("");
+      addSystemLog("جستجوی صوتی واژه‌نامه متوقف شد.");
+      return;
+    }
+
+    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      setIsGlossaryDictating(true);
+      setGlossarySttFeedback("پشتیبانی از جستجوی صوتی مستقیم در این مرورگر وجود ندارد. لطفاً کلمات پیشنهادی زیر را برای شبیه‌سازی کلیک کنید.");
+      addSystemLog("سیستم تشخیص گفتار مرورگر پیدا نشد. حالت شبیه‌ساز فعال گردید.");
+      return;
+    }
+
+    try {
+      const recognition = new SpeechRecognition();
+      recognition.continuous = false;
+      recognition.interimResults = false;
+      recognition.lang = "fa-IR";
+
+      recognition.onstart = () => {
+        setIsGlossaryDictating(true);
+        setGlossarySttFeedback("میکروفون فعال شد. لطفاً نام اصطلاح فنی را بیان کنید... (مثلاً: کوبیاکس)");
+        setGlossarySttError("");
+        addSystemLog("تشخیص گفتار برای جستجوی واژه‌نامه تخصصی فعال شد.");
+      };
+
+      recognition.onerror = (event: any) => {
+        console.error("Glossary Voice Recognition Error:", event.error);
+        setGlossarySttError(`خطای میکروفون: ${event.error}`);
+        setGlossarySttFeedback("امکان دسترسی مستقیم به میکروفون میسر نشد (احتمالاً به دلیل محدودیت‌های مرورگر یا iframe). می‌توانید از کلیدواژه‌های آماده شبیه‌ساز صوتی زیر استفاده کنید:");
+        addSystemLog(`خطای تشخیص گفتار در واژه‌نامه: ${event.error}`);
+      };
+
+      recognition.onend = () => {
+        // user can close or we let them toggle manually
+      };
+
+      recognition.onresult = (event: any) => {
+        const transcript = event.results[0][0].transcript;
+        if (transcript) {
+          // Remove trailing period if added by some OS voice services
+          const cleanedText = transcript.trim().replace(/\.$/, "");
+          setSearchTerm(cleanedText);
+          setIsGlossaryDictating(false);
+          setGlossarySttFeedback("");
+          addSystemLog(`واژه جستجوی صوتی دریافت شد: "${cleanedText}"`);
+        }
+      };
+
+      recognition.start();
+    } catch (e: any) {
+      console.error(e);
+      setIsGlossaryDictating(true);
+      setGlossarySttFeedback("خطا در راه‌اندازی تشخیص صوتی مرورگر. لطفاً از اصطلاحات تستی شبیه‌ساز زیر استفاده کنید:");
+    }
+  };
+
   // Unified dynamic OCR processing function
   const executeOcrExtraction = async (targetImg: string | null = ocrImage) => {
     const imgData = targetImg || ocrImage;
     if (!imgData) {
       addSystemLog("خطا: تصویر معتبری جهت ارسال بارگذاری نشده است.");
+      console.error("[Lifecycle - OcrExtract] Cancelled: No base64 image data present.");
       return;
     }
     
@@ -964,8 +1036,13 @@ export default function App() {
     
     const endpointUrl = "/api/ocr";
     const requestHeaders = { "Content-Type": "application/json" };
+    const base64Length = imgData.length;
+    const base64Sample = imgData.substring(0, 100);
+    const hasDataPrefix = imgData.startsWith("data:");
+
     const getPayload = (model: string) => ({
-      imageBase64: imgData.substring(0, 80) + "... [Truncated for Console]",
+      imageBase64Length: base64Length,
+      imageBase64Sample: base64Sample + "... [Truncated for Console]",
       mimeType: "image/png",
       modelType: model,
       roiPreset: ocrRoiPreset,
@@ -974,9 +1051,14 @@ export default function App() {
 
     console.log(`[Lifecycle - OcrExtract] [1. Request Initiated]`, {
       url: endpointUrl,
+      method: "POST",
       headers: requestHeaders,
-      payloadSummary: getPayload(currentModel)
+      payloadSummary: getPayload(currentModel),
+      hasDataPrefix,
+      isString: typeof imgData === "string"
     });
+
+    const startTime = performance.now();
 
     try {
       let res;
@@ -997,7 +1079,8 @@ export default function App() {
           backoffMs: 800
         });
 
-        console.log(`[Lifecycle - OcrExtract] [2. Response Received]`, {
+        const duration = (performance.now() - startTime).toFixed(1);
+        console.log(`[Lifecycle - OcrExtract] [2. Response Received] Taken: ${duration}ms`, {
           url: endpointUrl,
           status: res.status,
           statusText: res.statusText,
@@ -1005,7 +1088,8 @@ export default function App() {
           headers: Array.from(res.headers.entries())
         });
       } catch (err: any) {
-        console.warn(`[Lifecycle - OcrExtract] [3. First attempt failed]`, {
+        const duration = (performance.now() - startTime).toFixed(1);
+        console.warn(`[Lifecycle - OcrExtract] [3. First attempt failed] Taken: ${duration}ms`, {
           errorMessage: err.message,
           errorStack: err.stack
         });
@@ -1029,6 +1113,8 @@ export default function App() {
             payloadSummary: getPayload(currentModel)
           });
 
+          const fallbackStartTime = performance.now();
+
           res = await fetchWithRetry(endpointUrl, {
             method: "POST",
             headers: requestHeaders,
@@ -1045,7 +1131,8 @@ export default function App() {
             backoffMs: 1000
           });
 
-          console.log(`[Lifecycle - OcrExtract Fallback] [2. Response Received]`, {
+          const fallbackDuration = (performance.now() - fallbackStartTime).toFixed(1);
+          console.log(`[Lifecycle - OcrExtract Fallback] [2. Response Received] Taken: ${fallbackDuration}ms`, {
             url: endpointUrl,
             status: res.status,
             statusText: res.statusText,
@@ -1090,12 +1177,18 @@ export default function App() {
 
     setOcrImageName(file.name);
     addSystemLog(`فایل تصویر برای پردازش OCR خوانده شد: ${file.name}`);
+    console.log(`[OCR Upload] Target file selected. Name: "${file.name}", Size: ${file.size} bytes, Type: "${file.type}"`);
 
     const reader = new FileReader();
     reader.onload = async () => {
       const base64 = reader.result as string;
+      console.log(`[OCR Upload] Image successfully read. Base64 String length: ${base64.length} chars. Sample: "${base64.substring(0, 100)}..."`);
       setOcrImage(base64);
       executeOcrExtraction(base64);
+    };
+    reader.onerror = (error) => {
+      console.error(`[OCR Upload] FileReader error:`, error);
+      addSystemLog(`خطا در خواندن فایل تصویر محلی: ${file.name}`);
     };
     reader.readAsDataURL(file);
   };
@@ -1161,7 +1254,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#eff3f6] flex flex-col antialiased selection:bg-brand-accent selection:text-white" dir="rtl">
+    <div className={`min-h-screen flex flex-col antialiased selection:bg-brand-accent selection:text-white transition-colors duration-200 ${isHighContrast ? "high-contrast bg-black text-white" : "bg-[#eff3f6] text-slate-800"}`} dir="rtl">
       
       {/* 1. Header Banner & Identity */}
       <header className="bg-[#1a237e] text-white shadow-lg border-b border-white/10">
@@ -2574,19 +2667,128 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Sub search input */}
+                {/* Sub search input with embedded micro-app sound controller */}
                 <div className="relative mb-4">
-                  <span className="absolute inset-y-0 right-3 flex items-center pl-3">
+                  <span className="absolute inset-y-0 right-3 flex items-center pr-1.5 pointer-events-none">
                     <Search className="h-4 w-4 text-slate-400" />
                   </span>
                   <input
                     type="text"
-                    placeholder="جستجو در سر‌واژه‌ها، معادل‌های انگلیسی یا روسی، تگ‌های عمران..."
-                    className="w-full pr-10 pl-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:outline-none focus:bg-white focus:ring-1 focus:ring-brand-primary"
+                    placeholder="جستجو در سر‌واژه‌ها، معادل‌های انگلیسی یا روسی، تگ‌های عمران... (یا از جستجوی صوتی استفاده کنید)"
+                    className="w-full pr-10 pl-14 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:outline-none focus:bg-white focus:ring-1 focus:ring-brand-primary"
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
                   />
+                  <div className="absolute inset-y-0 left-2.5 flex items-center gap-1.5">
+                    {searchTerm && (
+                      <button
+                        onClick={() => {
+                          setSearchTerm("");
+                          addSystemLog("عبارت جستجوی واژه‌نامه تخصصی پاک شد.");
+                        }}
+                        className="p-1 text-slate-400 hover:text-slate-600 rounded hover:bg-slate-200/60 transition-colors"
+                        title="پاک کردن"
+                        type="button"
+                      >
+                        <span className="text-sm font-black">×</span>
+                      </button>
+                    )}
+                    <button
+                      onClick={startGlossaryVoiceSearch}
+                      className={`p-1.5 rounded-lg transition-all flex items-center justify-center ${
+                        isGlossaryDictating 
+                          ? "bg-red-500 text-white animate-pulse scale-105" 
+                          : "bg-brand-primary/10 hover:bg-brand-primary/20 text-brand-primary"
+                      }`}
+                      title="ابزار جستجوی صوتی تخصصی واژه (STT)"
+                      type="button"
+                    >
+                      <Mic className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
+
+                {/* Interactive Glossary STT Status Panel with Live Simulators */}
+                {isGlossaryDictating && (
+                  <div className="mb-4 bg-indigo-50/50 border border-indigo-100 rounded-xl p-4 relative overflow-hidden transition-all duration-300">
+                    <div className="absolute top-2 left-2">
+                      <button 
+                        onClick={() => {
+                          setIsGlossaryDictating(false);
+                          setGlossarySttFeedback("");
+                          addSystemLog("رابط جستجوی صوتی واژه‌نامه توسط کاربر بسته شد.");
+                        }}
+                        className="text-[10px] font-bold text-indigo-900 bg-white border border-indigo-200 hover:bg-indigo-100 px-2.2 py-0.8 rounded-lg transition-colors"
+                        type="button"
+                      >
+                        بستن ×
+                      </button>
+                    </div>
+                    
+                    <div className="flex items-center gap-1.5 mb-2">
+                      <div className="relative flex h-2 w-2">
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
+                        <span className="relative inline-flex rounded-full h-2 w-2 bg-red-500"></span>
+                      </div>
+                      <span className="text-[11px] font-extrabold text-indigo-950">
+                        سیستم گفتارشناس کایسون (Glossary Dictation Companion)
+                      </span>
+                    </div>
+
+                    <p className="text-xs text-slate-700 leading-relaxed max-w-[85%] mb-2">
+                      {glossarySttFeedback || "میکروفون سیستم فعال است. واژه مورد نظر خود را شمرده تلفظ فرمایید..."}
+                    </p>
+
+                    {glossarySttError && (
+                      <p className="text-[11px] text-red-600 mb-2 p-1.5 bg-red-50 rounded border border-red-100 font-medium">
+                        {glossarySttError}
+                      </p>
+                    )}
+
+                    {/* Miniature interactive responsive audio equalizer stream animation */}
+                    <div className="flex justify-center items-center gap-1 h-6 my-2">
+                      <span className="w-0.5 bg-brand-primary rounded animate-[bounce_1.1s_infinite_100ms] h-3"></span>
+                      <span className="w-0.5 bg-indigo-500 rounded animate-[bounce_0.8s_infinite_200ms] h-5"></span>
+                      <span className="w-0.5 bg-[#1a237e] rounded animate-[bounce_1.3s_infinite_400ms] h-4"></span>
+                      <span className="w-0.5 bg-violet-600 rounded animate-[bounce_0.7s_infinite_150ms] h-6"></span>
+                      <span className="w-0.5 bg-emerald-500 rounded animate-[bounce_1.0s_infinite_300ms] h-2"></span>
+                    </div>
+
+                    {/* Simulated Voice Clicker fallbacks */}
+                    <div className="mt-3 pt-2 border-t border-indigo-100/70">
+                      <div className="text-[9px] text-indigo-950/60 font-extrabold mb-1.5">
+                        کلمات کلیدی منتخب جهت شبیه‌سازی گفتار:
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        {[
+                          "کوبیاکس", 
+                          "پیش‌تنیدگی", 
+                          "خرپایی", 
+                          "روان‌کننده", 
+                          "گودبرداری", 
+                          "Concrete", 
+                          "Slab", 
+                          "Superplasticizer"
+                        ].map((term) => (
+                          <button
+                            key={term}
+                            onClick={() => {
+                              setSearchTerm(term);
+                              setIsGlossaryDictating(false);
+                              setGlossarySttFeedback("");
+                              addSystemLog(`گفتار صوتی اصطلاح با دکمه کمکی شبیه‌سازی شد: "${term}"`);
+                            }}
+                            className="bg-white hover:bg-brand-primary hover:text-white text-[10px] text-indigo-950 font-bold px-2 py-0.5 rounded border border-indigo-100 hover:border-brand-primary transition-all shadow-sm flex items-center gap-1"
+                            type="button"
+                          >
+                            <Mic className="h-2 w-2" />
+                            <span>{term}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {/* Terms layout list container */}
                 <div className="flex flex-col gap-3 max-h-[500px] overflow-y-auto pr-1">
@@ -2730,6 +2932,270 @@ export default function App() {
                   </div>
                 </div>
 
+              </div>
+
+              {/* SECTION: INTEGRATED TRANSLATION RECORDS AUDIT HISTORY */}
+              <div id="translation-records-history-section" className="bg-white rounded-3xl p-6 border border-slate-100 shadow-md">
+                <div className="flex flex-col md:flex-row md:items-center justify-between pb-4 border-b border-slate-100 gap-4 mb-6">
+                  <div className="flex items-center gap-2.5">
+                    <div className="p-2 bg-brand-primary text-white rounded-xl shadow-inner">
+                      <BookOpen className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-black text-slate-800">بایگانی ممیزی و سوابق ترجمه کایسون (Translation History Archive)</h3>
+                      <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed text-right">
+                        مشاهده، جستجو و تفکیک اسناد ترجمه شرکت بر اساس ساختار شکست پروژه‌های عمرانی
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex gap-2">
+                    <button
+                      onClick={fetchHistory}
+                      className="p-2 hover:bg-slate-100 rounded-lg text-slate-500 hover:text-slate-700 transition-colors border border-slate-200 bg-white flex items-center gap-1 text-[11px] font-bold"
+                      title="به‌روزرسانی تاریخچه"
+                      type="button"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      <span>به‌روزرسانی</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Filter and Search Bar Row */}
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center mb-6 bg-slate-50/50 p-4 rounded-2xl border border-slate-150/60">
+                  {/* Project Selector Filter */}
+                  <div className="md:col-span-5 flex flex-col gap-1 w-full text-right">
+                    <label className="text-[10px] font-extrabold text-slate-500 mr-2 flex items-center gap-1 justify-end">
+                      <span>فیلتر بر اساس پروژه انتسابی</span>
+                      <Layers className="h-3 w-3 text-brand-primary" />
+                    </label>
+                    <select
+                      value={historyProjectFilter}
+                      onChange={(e) => {
+                        setHistoryProjectFilter(e.target.value);
+                        addSystemLog(`فیلتر نمایشی سوابق پروژه تغییر یافت به: ${e.target.value === "all" ? "همه‌ی پروژه‌ها" : e.target.value}`);
+                      }}
+                      className="w-full text-xs font-bold text-slate-700 bg-white border border-slate-200 rounded-xl px-3.5 py-2 focus:outline-none focus:ring-1 focus:ring-brand-primary cursor-pointer text-right shadow-2xs"
+                      dir="rtl"
+                    >
+                      <option value="all">📁 همه پروژه‌های انتساب‌یافته (All Projects)</option>
+                      <option value="برج مسکونی فرمانیه">🏢 برج مسکونی فرمانیه (Cobiax Voided Slab)</option>
+                      <option value="خط ۷ مترو تهران">🚇 خط ۷ مترو تهران (Tunnel & Shoring)</option>
+                      <option value="پروژه مگا مال تهران">🏗️ پروژه مگا مال تهران (Prestressed Concrete)</option>
+                      <option value="سد هراز">🌊 سد هراز (Haraz Dam Hydrosystems)</option>
+                      <option value="پروژه قطار شهری مشهد">🚈 پروژه قطار شهری مشهد (Rail Transit LRT)</option>
+                      <option value="نیروگاه سیکل ترکیبی توس">⚡ نیروگاه سیکل ترکیبی توس (Combined Cycle Foundation)</option>
+                      <option value="پتروشیمی عسلویه">⛽ پتروشیمی عسلویه (Assaluyeh Offshore Pipetracks)</option>
+                      <option value="سراسری">🌐 سوابق سراسری / بدون انتساب خاص</option>
+                    </select>
+                  </div>
+
+                  {/* Keyword filter search */}
+                  <div className="md:col-span-7 flex flex-col gap-1 w-full text-right">
+                    <label className="text-[10px] font-extrabold text-slate-500 mr-2 flex items-center gap-1 justify-end">
+                      <span>جستجو در متون و شناسه‌ها</span>
+                      <Search className="h-3 w-3 text-brand-primary" />
+                    </label>
+                    <div className="relative">
+                      <span className="absolute inset-y-0 right-3 flex items-center pointer-events-none text-slate-400">
+                        <Search className="h-3.5 w-3.5" />
+                      </span>
+                      <input
+                        type="text"
+                        placeholder="جستجو در متن اصلی، متن ترجمه‌شده، بخش ممیزی، نام اپراتور و کارشناس..."
+                        value={historySearchQuery}
+                        onChange={(e) => setHistorySearchQuery(e.target.value)}
+                        className="w-full bg-white border border-slate-200 rounded-xl pr-9 pl-3.5 py-2 text-xs font-medium focus:outline-none focus:ring-1 focus:ring-brand-primary text-right shadow-2xs"
+                      />
+                      {historySearchQuery && (
+                        <button
+                          onClick={() => setHistorySearchQuery("")}
+                          className="absolute inset-y-0 left-3 flex items-center text-slate-400 hover:text-slate-600 font-bold text-sm"
+                          title="پاک کردن"
+                          type="button"
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Filter counts indicator */}
+                {(() => {
+                  const filteredRecords = translationHistory.filter(record => {
+                    const matchProject = historyProjectFilter === "all" || record.project === historyProjectFilter;
+                    const query = historySearchQuery.trim().toLowerCase();
+                    const matchQuery = !query || 
+                      record.originalText.toLowerCase().includes(query) ||
+                      record.translatedText.toLowerCase().includes(query) ||
+                      (record.category && record.category.toLowerCase().includes(query)) ||
+                      (record.department && record.department.toLowerCase().includes(query)) ||
+                      record.user.toLowerCase().includes(query) ||
+                      (record.project && record.project.toLowerCase().includes(query));
+                    return matchProject && matchQuery;
+                  });
+
+                  return (
+                    <div className="mb-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 bg-[#f4f7f6] px-4 py-2 border border-slate-100 rounded-xl" dir="rtl">
+                      <div className="text-[11px] font-bold text-indigo-950">
+                        <span> تعداد اقلام یافت شده با شرط جاری: </span>
+                        <strong className="text-brand-primary text-xs font-mono bg-white border border-slate-200 px-2 py-0.5 rounded shadow-2xs ml-1">
+                          {filteredRecords.length}
+                        </strong>
+                        <span className="text-slate-400 font-medium font-mono font-bold"> / {translationHistory.length} کل</span>
+                      </div>
+
+                      {historyProjectFilter !== "all" && (
+                        <div className="text-[10px] bg-indigo-50 border border-indigo-100 text-indigo-800 px-2.5 py-1 rounded-lg font-bold">
+                          فیلتر فعال: تک‌‌پروژه «{historyProjectFilter}»
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+
+                {/* Translation History Tabular Grid list */}
+                <div className="space-y-4 max-h-[600px] overflow-y-auto pr-1">
+                  {(() => {
+                    const filteredRecords = translationHistory.filter(record => {
+                      const matchProject = historyProjectFilter === "all" || record.project === historyProjectFilter;
+                      const query = historySearchQuery.trim().toLowerCase();
+                      const matchQuery = !query || 
+                        record.originalText.toLowerCase().includes(query) ||
+                        record.translatedText.toLowerCase().includes(query) ||
+                        (record.category && record.category.toLowerCase().includes(query)) ||
+                        (record.department && record.department.toLowerCase().includes(query)) ||
+                        record.user.toLowerCase().includes(query) ||
+                        (record.project && record.project.toLowerCase().includes(query));
+                      return matchProject && matchQuery;
+                    });
+
+                    if (filteredRecords.length === 0) {
+                      return (
+                        <div className="text-center py-12 bg-slate-50 border border-slate-100 rounded-2xl flex flex-col items-center justify-center gap-3">
+                          <Database className="h-8 w-8 text-slate-300" />
+                          <div className="text-xs font-black text-slate-400">هیچ سابقه یا سندی مطابق با فیلتر پروژه و جستجوی شما یافت نشد.</div>
+                          <div className="text-[10px] text-slate-400/80 font-bold">سوابق جدید پس از انجام ترجمه با تفکیک پروژه اضافه می‌شوند.</div>
+                        </div>
+                      );
+                    }
+
+                    return filteredRecords.map((record) => {
+                      // Custom aesthetic colors for project labels
+                      const getProjectStyles = (projName: string | undefined) => {
+                        if (!projName) return { bg: "bg-slate-100 text-slate-700 border-slate-200", label: "بدون پروژه / نامشخص" };
+                        
+                        switch (projName) {
+                          case "برج مسکونی فرمانیه":
+                            return { bg: "bg-sky-50 text-sky-800 border-sky-200", label: "🏢 برج مسکونی فرمانیه" };
+                          case "خط ۷ مترو تهران":
+                            return { bg: "bg-red-50 text-red-800 border-red-200", label: "🚇 خط ۷ مترو تهران" };
+                          case "پروژه مگا مال تهران":
+                            return { bg: "bg-indigo-50 text-indigo-800 border-indigo-200", label: "🏗️ مگا مال اکباتان" };
+                          case "سد هراز":
+                            return { bg: "bg-emerald-50 text-emerald-800 border-emerald-200", label: "🌊 پروژه سد هراز" };
+                          case "پروژه قطار شهری مشهد":
+                            return { bg: "bg-purple-50 text-purple-800 border-purple-200", label: "🚈 قطار شهری مشهد" };
+                          case "نیروگاه سیکل ترکیبی توس":
+                            return { bg: "bg-amber-50 text-amber-800 border-amber-200", label: "⚡ نیروگاه سیکل توس" };
+                          case "پتروشیمی عسلویه":
+                            return { bg: "bg-indigo-50 text-indigo-800 border-indigo-200", label: "⛽ پتروشیمی عسلویه" };
+                          default:
+                            return { bg: "bg-slate-50 text-slate-800 border-slate-200", label: `📁 پروژه: ${projName}` };
+                        }
+                      };
+
+                      const projStyle = getProjectStyles(record.project);
+
+                      return (
+                        <div key={record.id} className="border border-slate-100 bg-slate-50 hover:bg-white rounded-2xl p-4 transition-all hover:shadow-sm flex flex-col gap-3">
+                          {/* Item Meta Information row */}
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-150/50 pb-2" dir="rtl">
+                            <div className="flex items-center gap-2">
+                              <span className="text-[10px] font-black text-slate-400 font-mono">#{record.id}</span>
+                              <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${projStyle.bg}`}>
+                                {projStyle.label}
+                              </span>
+                              <span className="text-[10px] bg-slate-200 text-slate-600 px-2 py-0.5 rounded font-mono uppercase font-bold">
+                                {record.engine}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-2.5 text-[10px] text-slate-400 font-bold">
+                              <div>کارشناس: <strong className="text-slate-600">{record.user}</strong></div>
+                              <span className="text-slate-300">•</span>
+                              <div>دپارتمان: <span className="text-slate-600">{record.department || "دفتر فنی"}</span></div>
+                              <span className="text-slate-300">•</span>
+                              <div className="font-mono">{new Date(record.timestamp).toLocaleDateString('fa-IR', { hour: '2-digit', minute: '2-digit' })}</div>
+                            </div>
+                          </div>
+
+                          {/* Dual textual comparison columns */}
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            {/* Farsi or original language text */}
+                            <div className="bg-white hover:border-slate-300/60 transition-all border border-slate-100 p-3 rounded-xl min-h-12 flex flex-col justify-between">
+                              <div className="text-[10px] text-slate-400 font-extrabold pb-1 mr-1 flex justify-between items-center" dir="rtl">
+                                <span>متن مبدا ({record.sourceLang.toUpperCase()})</span>
+                                <span className="font-mono text-[9px] font-light text-slate-300">{record.symbolsCount} کاراکتر</span>
+                              </div>
+                              <p className="text-xs text-slate-800 leading-relaxed font-sans text-right select-text">
+                                {record.originalText}
+                              </p>
+                            </div>
+
+                            {/* Translated text column */}
+                            <div className="bg-emerald-50/20 hover:border-emerald-200/50 transition-all border border-emerald-100/50 p-3 rounded-xl min-h-12 flex flex-col justify-between">
+                              <div className="text-[10px] text-brand-primary font-extrabold pb-1 mr-1 flex justify-between items-center" dir="rtl">
+                                <span>ترجمه تخصصی کایسون ({record.targetLang.toUpperCase()})</span>
+                                <span className="font-mono text-[9px] font-light text-slate-350">{record.durationMs}ms تأخیر</span>
+                              </div>
+                              <p className="text-xs text-slate-900 leading-relaxed font-sans text-right select-text whitespace-pre-wrap">
+                                {record.translatedText}
+                              </p>
+                            </div>
+                          </div>
+
+                          {/* Quick Audit Action keys */}
+                          <div className="flex justify-end gap-2 pt-1 border-t border-slate-100" dir="rtl">
+                            <span className="text-[10px] bg-slate-150 text-slate-500 font-bold px-2 py-1 rounded inline-block ml-auto">
+                              فنی: {record.category || "مهندسی"}
+                            </span>
+                            
+                            <button
+                              onClick={() => {
+                                navigator.clipboard.writeText(record.translatedText);
+                                alert("ترجمه تخصصی کایسون در کلیپ‌بورد کپی شد.");
+                                addSystemLog(`ترجمه شناسه ${record.id} به حافظه سیستمی انتقال یافت.`);
+                              }}
+                              className="text-[10px] text-slate-600 hover:text-brand-primary bg-white hover:bg-brand-primary/10 border border-slate-200 hover:border-brand-primary/30 px-2.5 py-1 rounded-lg transition-all font-bold flex items-center gap-1 cursor-pointer"
+                              type="button"
+                            >
+                              کپی متن ترجمه
+                            </button>
+
+                            <button
+                              onClick={() => {
+                                setSourceText(record.originalText);
+                                setSourceLang(record.sourceLang);
+                                setTargetLang(record.targetLang);
+                                setSelectedProjectStamp(record.project || null);
+                                setActiveTab("translate");
+                                addSystemLog(`بازیابی سند ترجمه ${record.id} به پنل اصلی با انتساب پروژه "${record.project || "سراسری"}".`);
+                              }}
+                              className="text-[10px] text-white bg-indigo-600 hover:bg-indigo-700 hover:shadow-xs px-2.5 py-1 rounded-lg transition-transform active:scale-95 font-bold flex items-center gap-1 cursor-pointer"
+                              title="بارگذاری و ویرایش مجدد در جعبه ابزار مترجم کایسون"
+                              type="button"
+                            >
+                              بازپخش در سیستم مترجم کایسون
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    });
+                  })()}
+                </div>
               </div>
 
               {/* Graphic charts reports */}
